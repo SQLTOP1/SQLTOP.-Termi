@@ -168,7 +168,15 @@ func _build_hud() -> void:
 	mine_bar = ProgressBar.new()
 	mine_bar.show_percentage = false
 	mine_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	mine_bar.offset_left = -28; mine_bar.offset_right = 28; mine_bar.offset_top = 15; mine_bar.offset_bottom = 22
+	mine_bar.offset_left = -34; mine_bar.offset_right = 34; mine_bar.offset_top = 14; mine_bar.offset_bottom = 22
+	var mb_bg := StyleBoxFlat.new()
+	mb_bg.bg_color = Color(0.05, 0.07, 0.12, 0.78)
+	mb_bg.set_corner_radius_all(4)
+	mine_bar.add_theme_stylebox_override("background", mb_bg)
+	var mb_fill := StyleBoxFlat.new()
+	mb_fill.bg_color = Color("#F4B942")
+	mb_fill.set_corner_radius_all(4)
+	mine_bar.add_theme_stylebox_override("fill", mb_fill)
 	mine_bar.visible = false
 	mine_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mine_bar)
@@ -450,7 +458,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.2"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.3"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
 
@@ -664,7 +672,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.2"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.3"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -835,8 +843,8 @@ func _populate_furnace() -> void:
 
 	for r_raw in ElementsDB.SMELT_RECIPES:
 		var rec: Dictionary = r_raw
-		var in1: int = int(rec["in1"])
-		var in2: int = int(rec["in2"])
+		var in1: int = int(rec["mat1"])
+		var in2: int = int(rec["mat2"])
 		var h1: int = player.count_item(in1)
 		var h2: int = player.count_item(in2) if in2 > 0 else 1
 		var can: bool = (fuel_id > 0) and (h1 >= 1) and (in2 == 0 or h2 >= 1) and _smelt_active.is_empty()

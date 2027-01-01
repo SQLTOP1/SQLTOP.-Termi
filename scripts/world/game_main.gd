@@ -1,12 +1,39 @@
 extends Node3D
 
+var _sky: SkyController = null
 var _spawner: MobSpawner = null
 var _player: PlayerController = null
 var _world: VoxelWorld = null
+var _boot_layer: CanvasLayer = null
+var _boot_bg: ColorRect = null
+var _boot_ready: bool = false
 
 func _ready() -> void:
-	var sky := SkyController.new()
-	add_child(sky)
+	# 1. Crear pantalla de carga ultra-ligera inmediata para evitar cualquier parpadeo azul vacío
+	_boot_layer = CanvasLayer.new()
+	_boot_layer.layer = 20
+	add_child(_boot_layer)
+
+	_boot_bg = ColorRect.new()
+	_boot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_boot_bg.color = Color(0.06, 0.09, 0.16, 0.92)
+	_boot_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boot_layer.add_child(_boot_bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boot_bg.add_child(center)
+
+	var lbl := Label.new()
+	lbl.text = "TERRALUM · Preparando mundo..."
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
+	center.add_child(lbl)
+
+	# 2. Instanciar cielo, mundo, jugador y HUD móvil inmediatamente
+	_sky = SkyController.new()
+	add_child(_sky)
 
 	_world = VoxelWorld.new()
 	_world.enable_collision = true
@@ -15,43 +42,61 @@ func _ready() -> void:
 
 	_player = PlayerController.new()
 	_player.world = _world
-	_player.sky_ref = sky
+	_player.sky_ref = _sky
+	_player.set_physics_process(false)
 	add_child(_player)
 
-	# Construir el HUD móvil inmediatamente para que los controles táctiles aparezcan en el frame 1
 	var hud := MobileHUD.new()
 	add_child(hud)
 	hud.setup(_player)
+
+	if _player.camera != null:
+		_player.camera.current = true
+
+	# 3. Precargar el chunk inicial y activar física en diferido (frame 1 fluido en Android)
+	call_deferred("_boot_world_deferred")
+
+func _boot_world_deferred() -> void:
+	if _world == null or _player == null or _sky == null:
+		return
 
 	var loaded: bool = false
 	if GameState.load_existing_save:
 		loaded = _player.load_progress()
 
-	# Precargar únicamente el chunk exacto de aparición (radio 0 = 1 chunk) para cero congelamiento en Android;
-	# los chunks vecinos se cargan progresivamente a 1 chunk/frame en _process().
-	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 16.0, 8.5)
+	# Precargar únicamente el chunk exacto donde aparece el jugador (radio 0 = 1 chunk)
+	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 34.0, 8.5)
 	_world.preload_around(spawn_center, 0)
+
 	if not loaded:
 		var gy: float = _world.get_ground_y(8.5, 8.5)
 		if gy <= float(VoxelWorld.WATER_LEVEL + 1):
 			gy = float(VoxelWorld.WATER_LEVEL + 2)
-		_player.global_position = Vector3(8.5, gy + 0.4, 8.5)
+		_player.global_position = Vector3(8.5, gy + 0.5, 8.5)
 		_player.respawn_pos = _player.global_position
+		_player._fall_start_y = _player.global_position.y
 
-	if _player.camera != null:
-		_player.camera.current = true
-
+	_player.set_physics_process(true)
 	_world.focus_target = _player
-	sky.follow_target = _player
+	_sky.follow_target = _player
 
 	_spawner = MobSpawner.new()
 	_spawner.world = _world
-	_spawner.sky = sky
+	_spawner.sky = _sky
 	_spawner.player = _player
 	add_child(_spawner)
 
 	_world.village_discovered.connect(_on_village_discovered)
 	call_deferred("_spawn_ecosystem_deferred")
+	_boot_ready = true
+
+func _process(delta: float) -> void:
+	if _boot_ready and _boot_bg != null and _boot_layer != null:
+		_boot_bg.modulate.a = maxf(0.0, _boot_bg.modulate.a - delta * 3.5)
+		if _boot_bg.modulate.a <= 0.01:
+			_boot_layer.queue_free()
+			_boot_layer = null
+			_boot_bg = null
 
 func _spawn_ecosystem_deferred() -> void:
 	if _spawner != null and _player != null and is_instance_valid(_spawner) and is_instance_valid(_player):

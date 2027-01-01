@@ -4,8 +4,8 @@ class_name VoxelWorld
 signal village_discovered(center: Vector3)
 
 const CS := 16
-const CH := 32
-const WATER_LEVEL := 7
+const CH := 48
+const WATER_LEVEL := 24
 const ATLAS_TILES := 32.0
 const FOLIAGE_TILES := 8.0
 const VILLAGE_REGION := 180
@@ -25,42 +25,43 @@ enum Shape {
 
 # Tile indices in 1024x32 terrain_atlas.png
 const BLOCK_INFO := {
-	1:  { "top": 0,  "side": 1,  "bot": 2,  "hard": 0.45 },
-	2:  { "top": 2,  "side": 2,  "bot": 2,  "hard": 0.42 },
-	3:  { "top": 3,  "side": 3,  "bot": 3,  "hard": 1.05 },
-	4:  { "top": 10, "side": 4,  "bot": 10, "hard": 0.78 },
-	5:  { "top": 5,  "side": 5,  "bot": 5,  "hard": 0.65 },
-	6:  { "top": 6,  "side": 6,  "bot": 6,  "hard": 0.25 },
-	7:  { "top": 7,  "side": 7,  "bot": 7,  "hard": 0.36 },
-	8:  { "top": 8,  "side": 8,  "bot": 8,  "hard": 1.45 },
-	9:  { "top": 9,  "side": 9,  "bot": 9,  "hard": 0.95 },
-	10: { "top": 11, "side": 11, "bot": 11, "hard": 0.34 },
-	11: { "top": 12, "side": 12, "bot": 4,  "hard": 0.55 },
-	12: { "top": 13, "side": 13, "bot": 13, "hard": 1.05 },
-	13: { "top": 14, "side": 14, "bot": 14, "hard": 1.35 },
-	14: { "top": 15, "side": 15, "bot": 15, "hard": 1.25 },
-	15: { "top": 16, "side": 16, "bot": 16, "hard": 1.25 },
-	16: { "top": 17, "side": 17, "bot": 17, "hard": 1.50 },
-	17: { "top": 18, "side": 18, "bot": 18, "hard": 1.40 },
-	18: { "top": 19, "side": 19, "bot": 19, "hard": 1.20 },
-	19: { "top": 20, "side": 20, "bot": 20, "hard": 1.10 },
-	20: { "top": 21, "side": 21, "bot": 21, "hard": 1.35 },
-	21: { "top": 22, "side": 22, "bot": 22, "hard": 1.90 },
-	22: { "top": 23, "side": 23, "bot": 23, "hard": 1.50 },
-	23: { "top": 24, "side": 5,  "bot": 5,  "hard": 0.70 },
-	24: { "top": 9,  "side": 25, "bot": 9,  "hard": 1.15 },
-	25: { "top": 26, "side": 26, "bot": 5,  "hard": 0.75 },
-	26: { "top": 27, "side": 27, "bot": 5,  "hard": 0.55 },
-	27: { "top": 28, "side": 28, "bot": 28, "hard": 0.50 },
-	28: { "top": 29, "side": 29, "bot": 29, "hard": 0.55 },
-	29: { "top": 29, "side": 29, "bot": 29, "hard": 0.55 },
-	30: { "top": 30, "side": 30, "bot": 2,  "hard": 0.70 },
-	31: { "top": 31, "side": 31, "bot": 31, "hard": 0.50 }
+	1:  { "top": 0,  "side": 1,  "bot": 2,  "hard": 0.60, "min_tier": 0, "tool": "hand" }, # Césped
+	2:  { "top": 2,  "side": 2,  "bot": 2,  "hard": 0.50, "min_tier": 0, "tool": "hand" }, # Tierra
+	3:  { "top": 3,  "side": 3,  "bot": 3,  "hard": 1.80, "min_tier": 1, "tool": "pick" }, # Piedra
+	4:  { "top": 10, "side": 4,  "bot": 10, "hard": 1.60, "min_tier": 0, "tool": "axe"  }, # Tronco
+	5:  { "top": 5,  "side": 5,  "bot": 5,  "hard": 1.40, "min_tier": 0, "tool": "axe"  }, # Tablones
+	6:  { "top": 6,  "side": 6,  "bot": 6,  "hard": 0.35, "min_tier": 0, "tool": "hand" }, # Hojas
+	7:  { "top": 7,  "side": 7,  "bot": 7,  "hard": 0.45, "min_tier": 0, "tool": "hand" }, # Arena
+	8:  { "top": 8,  "side": 8,  "bot": 8,  "hard": 4.50, "min_tier": 4, "tool": "pick" }, # Cristal Prisma
+	9:  { "top": 9,  "side": 9,  "bot": 9,  "hard": 2.00, "min_tier": 1, "tool": "pick" }, # Ladrillo
+	10: { "top": 11, "side": 11, "bot": 11, "hard": 0.40, "min_tier": 0, "tool": "hand" }, # Nieve
+	11: { "top": 12, "side": 12, "bot": 4,  "hard": 0.85, "min_tier": 0, "tool": "axe"  }, # Fogata
+	12: { "top": 13, "side": 13, "bot": 13, "hard": 2.10, "min_tier": 1, "tool": "pick" }, # Carbón (C)
+	13: { "top": 14, "side": 14, "bot": 14, "hard": 2.80, "min_tier": 2, "tool": "pick" }, # Hierro (Fe)
+	14: { "top": 15, "side": 15, "bot": 15, "hard": 2.50, "min_tier": 2, "tool": "pick" }, # Cobre (Cu)
+	15: { "top": 16, "side": 16, "bot": 16, "hard": 2.50, "min_tier": 2, "tool": "pick" }, # Estaño (Sn)
+	16: { "top": 17, "side": 17, "bot": 17, "hard": 3.50, "min_tier": 3, "tool": "pick" }, # Oro (Au)
+	17: { "top": 18, "side": 18, "bot": 18, "hard": 3.30, "min_tier": 3, "tool": "pick" }, # Plata (Ag)
+	18: { "top": 19, "side": 19, "bot": 19, "hard": 2.45, "min_tier": 2, "tool": "pick" }, # Silicio (Si)
+	19: { "top": 20, "side": 20, "bot": 20, "hard": 3.20, "min_tier": 3, "tool": "pick" }, # Azufre (S)
+	20: { "top": 21, "side": 21, "bot": 21, "hard": 3.30, "min_tier": 3, "tool": "pick" }, # Aluminio (Al)
+	21: { "top": 22, "side": 22, "bot": 22, "hard": 4.60, "min_tier": 4, "tool": "pick" }, # Titanio (Ti)
+	22: { "top": 23, "side": 23, "bot": 23, "hard": 4.30, "min_tier": 4, "tool": "pick" }, # Litio (Li)
+	23: { "top": 24, "side": 5,  "bot": 5,  "hard": 1.30, "min_tier": 0, "tool": "axe"  }, # Mesa Crafteo
+	24: { "top": 9,  "side": 25, "bot": 9,  "hard": 2.00, "min_tier": 1, "tool": "pick" }, # Horno
+	25: { "top": 26, "side": 26, "bot": 5,  "hard": 1.35, "min_tier": 0, "tool": "axe"  }, # Cofre
+	26: { "top": 27, "side": 27, "bot": 5,  "hard": 0.75, "min_tier": 0, "tool": "hand" }, # Cama
+	27: { "top": 28, "side": 28, "bot": 28, "hard": 0.90, "min_tier": 0, "tool": "pick" }, # Farol
+	28: { "top": 29, "side": 29, "bot": 29, "hard": 1.00, "min_tier": 0, "tool": "axe"  }, # Silla
+	29: { "top": 29, "side": 29, "bot": 29, "hard": 1.00, "min_tier": 0, "tool": "axe"  }, # Mesa
+	30: { "top": 30, "side": 30, "bot": 2,  "hard": 1.40, "min_tier": 1, "tool": "pick" }, # Camino
+	31: { "top": 31, "side": 31, "bot": 31, "hard": 0.55, "min_tier": 0, "tool": "hand" }  # Cristal
 }
 
 var noise_height := FastNoiseLite.new()
 var noise_detail := FastNoiseLite.new()
 var noise_cave := FastNoiseLite.new()
+var noise_entrance := FastNoiseLite.new()
 
 var chunks: Dictionary = {} # Vector2i -> Dictionary
 var world_edits: Dictionary = {} # "x,y,z" -> int
@@ -98,7 +99,11 @@ func _ready() -> void:
 
 	noise_cave.seed = 19937
 	noise_cave.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise_cave.frequency = 0.095
+	noise_cave.frequency = 0.088
+
+	noise_entrance.seed = 73319
+	noise_entrance.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise_entrance.frequency = 0.032
 
 	var atlas_res: Resource = load("res://assets/textures/terrain_atlas.png")
 	var atlas_tex: Texture2D = atlas_res as Texture2D if atlas_res is Texture2D else _make_fallback_atlas()
@@ -214,9 +219,9 @@ func _process(delta: float) -> void:
 		chunks.erase(c)
 
 func terrain_height(wx: int, wz: int) -> int:
-	var h1: float = (noise_height.get_noise_2d(float(wx), float(wz)) + 1.0) * 5.8
-	var h2: float = (noise_detail.get_noise_2d(float(wx), float(wz)) + 1.0) * 1.9
-	return clampi(int(4.0 + h1 + h2), 3, CH - 8)
+	var h1: float = (noise_height.get_noise_2d(float(wx), float(wz)) + 1.0) * 6.0
+	var h2: float = (noise_detail.get_noise_2d(float(wx), float(wz)) + 1.0) * 2.0
+	return clampi(int(21.0 + h1 + h2), 18, CH - 10)
 
 func _idx(x: int, y: int, z: int) -> int:
 	return x + z * CS + y * CS * CS
@@ -258,16 +263,29 @@ func _check_nearby_village(pos: Vector3) -> void:
 					discovered_villages.append(vc2)
 					emit_signal("village_discovered", Vector3(vc2.x, float(int(info["y"])), vc2.y))
 
-func _pick_underground_ore(wx: int, y: int, wz: int) -> int:
-	var r: float = _hash2(wx * 7 + y * 19, wz * 11 - y * 23)
-	if r < 0.86:
+func _pick_underground_ore(wx: int, y: int, wz: int, depth: int) -> int:
+	# Regla estricta: minerales PROHIBIDOS en superficie o capa de tierra (< 3 bloques de profundidad)
+	if depth < 3 or y <= 0:
 		return B.STONE
-	if y <= 5 and r > 0.985:
+	# Agrupación natural en pequeñas vetas 3D de 2x2x2 bloques
+	var vx: int = floori(float(wx) * 0.5)
+	var vy: int = floori(float(y) * 0.5)
+	var vz: int = floori(float(wz) * 0.5)
+	var vein_roll: float = _hash2(vx * 17 + vy * 37, vz * 23 - vy * 29)
+	if vein_roll < 0.78:
+		return B.STONE
+	var micro: float = _hash2(wx * 7 + y * 19, wz * 11 - y * 23)
+	if micro < 0.36:
+		return B.STONE
+	# Capa profunda (20-36 bloques bajo superficie): Cristales Prisma raros
+	if depth >= 20 and vein_roll > 0.972:
 		return B.PRISM
 	for sym in ElementsDB.ELEMENTS.keys():
 		var e: Dictionary = ElementsDB.ELEMENTS[sym]
-		if y >= int(e["min_y"]) and y <= int(e["max_y"]):
-			var r2: float = _hash2(wx * 13 + int(e["z"]) * 31, wz * 17 + y * 7)
+		var dmin: int = int(e["depth_min"])
+		var dmax: int = int(e["depth_max"])
+		if depth >= dmin and depth <= dmax:
+			var r2: float = _hash2(vx * 13 + int(e["z"]) * 31 + vy * 7, vz * 19 + int(e["z"]) * 11)
 			if r2 > float(e["rarity"]):
 				return int(e["ore_block"])
 	return B.STONE
@@ -298,19 +316,35 @@ func _generate_chunk(coord: Vector2i) -> void:
 			if has_village and abs(wx - vx) <= 18 and abs(wz - vz) <= 18:
 				h = vy
 
+			# Entradas naturales a cuevas/cavernas desde la superficie (lejos del spawn y aldeas)
+			var dist_spawn_sq: int = (wx - 8) * (wx - 8) + (wz - 8) * (wz - 8)
+			var is_cave_mouth: bool = false
+			if not has_village and dist_spawn_sq > 400 and h > WATER_LEVEL + 2:
+				var ent_n: float = noise_entrance.get_noise_2d(float(wx), float(wz))
+				if ent_n > 0.63:
+					is_cave_mouth = true
+
 			for y in range(h):
-				if not has_village and y > 1 and y < h - 3 and noise_cave.get_noise_3d(float(wx), float(y) * 1.3, float(wz)) > 0.44:
-					continue
+				# Suelo base sólido en y == 0 (nadie cae al vacío)
+				if y > 0 and not has_village:
+					if is_cave_mouth and y >= 5:
+						# Boca de caverna natural que desciende hacia las vetas subterráneas
+						var mouth_carve: float = noise_cave.get_noise_3d(float(wx) * 0.85, float(y) * 0.9, float(wz) * 0.85)
+						if y >= h - 6 or mouth_carve > 0.08:
+							continue
+					elif y < h - 3 and noise_cave.get_noise_3d(float(wx), float(y) * 1.15, float(wz)) > 0.42:
+						continue
+				var depth: int = (h - 1) - y
 				var id: int = B.STONE
 				if y == h - 1:
 					id = B.SAND if h <= WATER_LEVEL + 1 else B.GRASS
-				elif y >= h - 3:
+				elif depth <= 2:
 					id = B.SAND if h <= WATER_LEVEL + 1 else B.DIRT
 				else:
-					id = _pick_underground_ore(wx, y, wz)
+					id = _pick_underground_ore(wx, y, wz, depth)
 				data[_idx(x, y, z)] = pack_v(id, 0, Shape.FULL)
 
-			if not has_village and h > WATER_LEVEL + 1 and x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3:
+			if not has_village and not is_cave_mouth and h > WATER_LEVEL + 1 and x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3:
 				var rnd: float = _hash2(wx * 13, wz * 17)
 				if rnd > 0.985 and h + 8 < CH:
 					_stamp_tree(data, x, h, z, int(rnd * 1000.0) % 3)
@@ -544,7 +578,8 @@ func get_chest_items(cell: Vector3i) -> Array:
 		for i in range(12):
 			slots.append({ "id": 0, "count": 0 })
 		chest_storage[key] = slots
-	return chest_storage[key] as Array
+	var arr_c: Array = chest_storage[key]
+	return arr_c
 
 func spawn_drop(item_id: int, qty: int, world_pos: Vector3, player_ref: PlayerController = null) -> void:
 	var drop := ItemDrop.new()
@@ -619,7 +654,8 @@ func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController, speed_m
 	var leaf_delay: float = float(logs.size() + 1) * step_d
 	var leaf_cells: Array[Vector3i] = []
 	for k in leaves_to_clear.keys():
-		leaf_cells.append(k as Vector3i)
+		var k_v: Vector3i = k
+		leaf_cells.append(k_v)
 	get_tree().create_timer(leaf_delay).timeout.connect(func() -> void:
 		var burst_count: int = 0
 		for lcell: Vector3i in leaf_cells:

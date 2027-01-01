@@ -36,7 +36,7 @@ func _setup_3d_background() -> void:
 	add_child(_sky)
 
 	_cam_pivot = Node3D.new()
-	_cam_pivot.position = Vector3(8.5, 13.5, 8.5)
+	_cam_pivot.position = Vector3(8.5, 31.0, 8.5)
 	add_child(_cam_pivot)
 
 	_cam = Camera3D.new()
@@ -64,11 +64,11 @@ func _spawn_menu_diorama() -> void:
 	if _cam_pivot != null:
 		_cam_pivot.position = Vector3(8.5, float(gy) + 1.2, 8.5)
 
-	# Fogata encendida + cristales prisma brillantes alrededor del claro
+	# Fogata encendida + farol de madera y mesa de crafteo (cero minerales en superficie)
 	_world.place_campfire_fx(Vector3i(8, gy, 8))
-	_world.set_voxel(Vector3i(11, gy, 6), VoxelWorld.pack_v(VoxelWorld.B.PRISM, 0, VoxelWorld.Shape.FULL), false)
-	_world.set_voxel(Vector3i(5, gy, 10), VoxelWorld.pack_v(VoxelWorld.B.PRISM, 0, VoxelWorld.Shape.FULL), false)
-	_world.set_voxel(Vector3i(10, gy, 11), VoxelWorld.pack_v(VoxelWorld.B.LANTERN_BLK, 0, VoxelWorld.Shape.FULL), false)
+	_world.set_voxel(Vector3i(10, gy, 11), VoxelWorld.pack_v(VoxelWorld.B.LOG, 0, VoxelWorld.Shape.FULL), false)
+	_world.set_voxel(Vector3i(10, gy + 1, 11), VoxelWorld.pack_v(VoxelWorld.B.LANTERN_BLK, 0, VoxelWorld.Shape.FULL), false)
+	_world.set_voxel(Vector3i(6, gy, 9), VoxelWorld.pack_v(VoxelWorld.B.CRAFT_TABLE, 0, VoxelWorld.Shape.FULL), false)
 
 	# Tomate el gatito naranja + animales caminando alrededor de la fogata
 	var showcase: Array = [

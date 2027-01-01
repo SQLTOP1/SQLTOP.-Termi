@@ -20,6 +20,7 @@ var is_villager: bool = false
 var state: FSM = FSM.IDLE
 var _timer: float = 2.0
 var _walk_phase: float = 0.0
+var _breath_t: float = 0.0
 var _hurt_t: float = 0.0
 var _aggro_t: float = 0.0
 var _atk_cd: float = 0.0
@@ -80,6 +81,7 @@ func _ready() -> void:
 		max_hp = 55.0; move_speed = 2.6
 
 	hp = max_hp
+	_breath_t = randf_range(0.0, TAU)
 	col.shape = cap
 	col.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	add_child(col)
@@ -173,25 +175,26 @@ func _part_tex(parent: Node3D, sz: Vector3, pos: Vector3, tex_key: String, top_p
 	base_colors.append(tint)
 	return piv
 
-func _eye(parent: Node3D, pos: Vector3, col: Color, emissive: bool = false) -> Node3D:
+func _eye(parent: Node3D, pos: Vector3, col: Color, emissive: bool = false, cat_slit: bool = false) -> Node3D:
 	var e := Node3D.new()
 	e.position = pos
 	parent.add_child(e)
-	# Esclerótica blanca sutil detrás del iris para ojos más expresivos
-	if not emissive:
+	# Esclerótica blanca detrás del iris para ojos expresivos
+	if not emissive or cat_slit:
 		var sc := MeshInstance3D.new()
 		var scm := BoxMesh.new()
-		scm.size = Vector3(0.095, 0.075, 0.025)
+		scm.size = Vector3(0.095, 0.078, 0.024)
 		sc.mesh = scm
-		sc.position = Vector3(0.0, 0.0, -0.008)
+		sc.position = Vector3(0.0, 0.0, -0.006)
 		var scmat := StandardMaterial3D.new()
-		scmat.albedo_color = Color("#F5F4EE")
+		scmat.albedo_color = Color("#F8F6F0")
 		sc.material_override = scmat
 		e.add_child(sc)
 
+	# Iris principal
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.06, 0.06, 0.04)
+	bm.size = Vector3(0.064, 0.064, 0.036)
 	mi.mesh = bm
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
@@ -199,6 +202,30 @@ func _eye(parent: Node3D, pos: Vector3, col: Color, emissive: bool = false) -> N
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = mat
 	e.add_child(mi)
+
+	# Pupila oscura + brillo blanco especular (glint) para dar vida y "flow"
+	if not emissive or cat_slit:
+		var pup := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.022 if cat_slit else 0.034, 0.052 if cat_slit else 0.034, 0.016)
+		pup.mesh = pm
+		pup.position = Vector3(0.0, 0.0, 0.015)
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color("#0C0E14")
+		pup.material_override = pmat
+		e.add_child(pup)
+
+		var glint := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.018, 0.018, 0.014)
+		glint.mesh = gm
+		glint.position = Vector3(0.016, 0.016, 0.020)
+		var gmat := StandardMaterial3D.new()
+		gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gmat.albedo_color = Color("#FFFFFF")
+		glint.material_override = gmat
+		e.add_child(glint)
+
 	eye_nodes.append(e)
 	return e
 
@@ -264,19 +291,24 @@ func _build_articulated_voxel_rig() -> void:
 			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(0.13, 0.14, -0.24), "deer_dark", true))
 		"orange_cat":
 			_part_tex(visual_root, Vector3(0.36, 0.28, 0.64), Vector3(0.0, 0.34, 0.0), "cat_orange")
-			head_node = _part_tex(visual_root, Vector3(0.34, 0.28, 0.32), Vector3(0.0, 0.46, 0.36), "cat_orange")
-			_part_tex(head_node, Vector3(0.16, 0.10, 0.09), Vector3(0.0, -0.05, 0.17), "cat_cream")
-			_part_tex(head_node, Vector3(0.06, 0.04, 0.04), Vector3(0.0, -0.03, 0.22), "fox_fur")
+			_part_tex(visual_root, Vector3(0.28, 0.16, 0.18), Vector3(0.0, 0.30, 0.28), "cat_cream") # Pecho crema
+			head_node = _part_tex(visual_root, Vector3(0.34, 0.28, 0.32), Vector3(0.0, 0.47, 0.37), "cat_orange")
+			_part_tex(head_node, Vector3(0.18, 0.11, 0.10), Vector3(0.0, -0.05, 0.17), "cat_cream") # Hocico crema
+			_part_tex(head_node, Vector3(0.06, 0.04, 0.04), Vector3(0.0, -0.025, 0.225), "cat_pink") # Nariz rosada
 			_part_tex(head_node, Vector3(0.09, 0.13, 0.06), Vector3(-0.12, 0.18, 0.0), "cat_orange")
+			_part_tex(head_node, Vector3(0.05, 0.08, 0.03), Vector3(-0.12, 0.17, 0.025), "cat_pink") # Oreja interna
 			_part_tex(head_node, Vector3(0.09, 0.13, 0.06), Vector3(0.12, 0.18, 0.0), "cat_orange")
-			_eye(head_node, Vector3(-0.09, 0.03, 0.16), Color("#2EC4B6"), true)
-			_eye(head_node, Vector3(0.09, 0.03, 0.16), Color("#2EC4B6"), true)
+			_part_tex(head_node, Vector3(0.05, 0.08, 0.03), Vector3(0.12, 0.17, 0.025), "cat_pink") # Oreja interna
+			_eye(head_node, Vector3(-0.09, 0.035, 0.16), Color("#46C97E"), true, true)
+			_eye(head_node, Vector3(0.09, 0.035, 0.16), Color("#46C97E"), true, true)
 			tail_node = _part_tex(visual_root, Vector3(0.08, 0.38, 0.08), Vector3(0.0, 0.49, -0.34), "cat_orange")
-			_part_tex(tail_node, Vector3(0.09, 0.10, 0.09), Vector3(0.0, 0.16, 0.0), "cat_cream")
-			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12, 0.22), "cat_cream", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(0.12, 0.12, 0.22), "cat_cream", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12, -0.22), "cat_cream", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(0.12, 0.12, -0.22), "cat_cream", true))
+			tail_node.rotation_degrees.x = -18.0
+			_part_tex(tail_node, Vector3(0.085, 0.11, 0.085), Vector3(0.0, 0.17, 0.0), "cat_cream") # Punta blanca cola
+			for cx: float in [-0.12, 0.12]:
+				for cz: float in [0.22, -0.22]:
+					var paw_leg: Node3D = _part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(cx, 0.12, cz), "cat_orange", true)
+					_part_tex(paw_leg, Vector3(0.105, 0.08, 0.115), Vector3(0.0, -0.21, 0.01), "cat_cream") # Patita blanca
+					limbs.append(paw_leg)
 		"villager":
 			# Aldeano pixel-art con túnica, sombrero de paja y nariz
 			_part_tex(visual_root, Vector3(0.52, 0.78, 0.34), Vector3(0.0, 0.98, 0.0), "villager_robe")
@@ -511,37 +543,67 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 7.4
 			_wander_angle += 1.2
 
+	_breath_t += delta * (2.6 if mob_type == "orange_cat" else 2.1)
 	var hspd: float = (wish_dir * spd).length() if decorative_mode else Vector2(velocity.x, velocity.z).length()
-	if hspd > 0.20:
-		_walk_phase += delta * hspd * 3.1
+	var is_moving: bool = hspd > 0.18
+	if is_moving:
+		_walk_phase += delta * hspd * 3.3
 		var target_yaw: float = atan2(wish_dir.x if decorative_mode else velocity.x, wish_dir.z if decorative_mode else velocity.z)
-		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(1.0, delta * 7.0))
+		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(1.0, delta * 7.5))
 
-	var swing: float = sin(_walk_phase) * 0.58 if hspd > 0.20 else 0.0
+	# Respiración sutil en reposo + rebote y balanceo orgánico al caminar
+	var breath: float = sin(_breath_t) * 0.022
+	visual_root.scale = Vector3(1.0 - breath * 0.45, 1.0 + breath, 1.0 - breath * 0.45)
+	var target_bob_y: float = absf(sin(_walk_phase)) * (0.045 if mob_type != "bird" else 0.075) if is_moving else 0.0
+	var target_roll: float = sin(_walk_phase) * 0.042 if is_moving else 0.0
+	visual_root.position.y = lerpf(visual_root.position.y, target_bob_y, minf(1.0, delta * 14.0))
+	visual_root.rotation.z = lerpf(visual_root.rotation.z, target_roll, minf(1.0, delta * 10.0))
+
+	# Ciclo de caminata fluido (paso diagonal natural en cuadrúpedos)
+	var swing_amp: float = 0.62 if is_moving else 0.0
+	var target_swing: float = sin(_walk_phase) * swing_amp
 	for i in range(limbs.size()):
 		var sign_f: float = 1.0 if (i % 2 == 0) else -1.0
+		if mob_type == "fox" and (i == 0 or i == 3):
+			sign_f = 1.0
+		elif mob_type == "fox":
+			sign_f = -1.0
 		var atk_boost: float = -sin(_atk_anim * PI * 2.8) * 1.1 if (_atk_anim > 0.0 and i >= 2) else 0.0
-		limbs[i].rotation.x = swing * sign_f + atk_boost
+		if mob_type == "bird" and i < 2:
+			# Aleteo suave de alas
+			var wing_flap: float = absf(sin(_walk_phase * 1.6)) * 0.48 if is_moving else sin(_breath_t) * 0.06
+			limbs[i].rotation.z = lerpf(limbs[i].rotation.z, wing_flap * (1.0 if i == 0 else -1.0), minf(1.0, delta * 12.0))
+		else:
+			limbs[i].rotation.x = lerpf(limbs[i].rotation.x, target_swing * sign_f + atk_boost, minf(1.0, delta * 14.0))
 
 	if name_tag_lbl != null:
 		if decorative_mode:
 			name_tag_lbl.visible = true
-			name_tag_lbl.modulate.a = 0.72
-			name_tag_lbl.position.y = 0.94 + sin(_walk_phase * 0.8 + 1.0) * 0.025
+			name_tag_lbl.modulate.a = 0.74
+			name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.025
 		elif player_ref != null and is_instance_valid(player_ref):
 			var d_tag: float = global_position.distance_to(player_ref.global_position)
-			var alpha: float = clampf((9.5 - d_tag) / 3.0, 0.0, 1.0) * 0.72
+			var alpha: float = clampf((9.5 - d_tag) / 3.0, 0.0, 1.0) * 0.74
 			name_tag_lbl.visible = alpha > 0.02
 			name_tag_lbl.modulate.a = alpha
-			name_tag_lbl.position.y = 0.94 + sin(_walk_phase * 0.8) * 0.02
+			name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.02
 
 	if tail_node != null:
-		tail_node.rotation.y = sin(_walk_phase * 1.4 + float(get_instance_id() % 10)) * 0.35
+		var tail_phase: float = _walk_phase * 1.35 + _breath_t * 1.1 + float(get_instance_id() % 10)
+		if mob_type == "orange_cat":
+			tail_node.rotation.z = sin(tail_phase) * 0.28
+			tail_node.rotation.x = -0.32 + cos(tail_phase * 0.7) * 0.10
+		else:
+			tail_node.rotation.y = sin(tail_phase) * 0.34
 
 	if head_node != null:
-		var target_pitch: float = 0.34 if (state == FSM.IDLE and not is_hostile and not is_villager) else 0.0
-		head_node.rotation.x = lerpf(head_node.rotation.x, target_pitch, minf(1.0, delta * 5.0))
-		head_node.rotation.y = sin(_timer * 1.2) * 0.22 if state == FSM.IDLE else 0.0
+		var walk_bob_p: float = sin(_walk_phase * 2.0) * 0.07 if is_moving else 0.0
+		var graze_pitch: float = 0.26 if (state == FSM.IDLE and not is_hostile and not is_villager and mob_type != "orange_cat") else 0.0
+		head_node.rotation.x = lerpf(head_node.rotation.x, graze_pitch + walk_bob_p, minf(1.0, delta * 6.0))
+		var target_hy: float = sin(_breath_t * 0.65) * 0.26 if state == FSM.IDLE else 0.0
+		var target_hz: float = sin(_breath_t * 0.45) * 0.09 if (state == FSM.IDLE and mob_type == "orange_cat") else 0.0
+		head_node.rotation.y = lerpf(head_node.rotation.y, target_hy, minf(1.0, delta * 5.0))
+		head_node.rotation.z = lerpf(head_node.rotation.z, target_hz, minf(1.0, delta * 5.0))
 
 func _tick_wander() -> void:
 	if _timer <= 0.0:

@@ -163,69 +163,118 @@ static func get_item_color(id: int) -> Color:
 static func get_mob_texture(key: String) -> ImageTexture:
 	if _mob_cache.has(key):
 		return _mob_cache[key] as ImageTexture
-	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
-	for y in range(16):
-		for x in range(16):
+	# Texturas pixel-art procedurales 32x32 con sombreado direccional y grano de pelaje/lana/plumas
+	var img := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+	for y in range(32):
+		var v_grad: float = float(y) / 31.0 # 0 arriba (más luz) -> 1 abajo (sombra suave)
+		for x in range(32):
 			var c: Color = Color.WHITE
+			var fur_streak: float = (_hash(x, y / 2, 101) - 0.5) * 0.08
 			match key:
 				"sheep_wool":
-					var curl: bool = ((x + y * 2) % 4 == 0 or (x * 3 + y) % 7 == 0)
-					c = _jitter(Color("#F0EBE0") if not curl else Color("#CFC5B2"), 0.05, x, y, 11)
-					if y == 0 or y == 15: c = c.darkened(0.12)
+					var cx: int = x % 6
+					var cy: int = (y + (x / 6) * 3) % 6
+					var curl_edge: bool = (cx == 0 or cy == 0)
+					var curl_hi: bool = (cx == 2 and cy == 2) or (cx == 3 and cy == 2)
+					var base_w: Color = Color("#F4EFE4") if not curl_edge else Color("#CFC4AE")
+					if curl_hi:
+						base_w = Color("#FFFBF2")
+					c = _jitter(base_w, 0.04, x, y, 11).darkened(v_grad * 0.14)
 				"sheep_face":
-					c = _jitter(Color("#CEB296"), 0.05, x, y, 12)
-					if y < 4: c = _jitter(Color("#F0EBE0"), 0.04, x, y, 13)
-					if y >= 11 and x >= 5 and x <= 10: c = Color("#A87E68")
-					if y == 12 and (x == 6 or x == 9): c = Color("#5A3E30")
+					c = _jitter(Color("#D4B89B"), 0.045, x, y, 12).darkened(v_grad * 0.12)
+					if y < 7:
+						var curl_top: bool = ((x + y * 2) % 5 == 0)
+						c = _jitter(Color("#F4EFE4") if not curl_top else Color("#D4C8B4"), 0.04, x, y, 13)
+					elif y >= 21 and x >= 10 and x <= 21:
+						c = _jitter(Color("#AE826A"), 0.04, x, y, 14)
+						if (y == 24 or y == 25) and (x == 12 or x == 13 or x == 18 or x == 19):
+							c = Color("#5A3E30")
 				"deer_fur":
-					c = _jitter(Color("#A66F42"), 0.06, x, y, 21)
-					if y > 12: c = _jitter(Color("#DFC8A8"), 0.05, x, y, 29)
-					if ((x in [3, 4, 11, 12]) and (y in [4, 5, 9, 10])) or (x == 8 and y == 7):
-						c = Color("#EFE0C4")
+					var base_d: Color = Color("#B07646").darkened(v_grad * 0.16)
+					if y < 5:
+						base_d = base_d.darkened(0.10) # Lomo más oscuro
+					elif y > 24:
+						base_d = Color("#E6D2B4") # Vientre crema
+					var spot: bool = ((x >= 6 and x <= 9 and y >= 8 and y <= 11) or (x >= 21 and x <= 24 and y >= 9 and y <= 12) or (x >= 13 and x <= 16 and y >= 15 and y <= 18) or (x >= 7 and x <= 9 and y >= 19 and y <= 21) or (x >= 22 and x <= 24 and y >= 18 and y <= 20))
+					if spot:
+						base_d = Color("#F2E4CA")
+					c = _jitter(base_d, 0.05, x, y, 21)
+					c = Color(clampf(c.r + fur_streak, 0.0, 1.0), clampf(c.g + fur_streak, 0.0, 1.0), clampf(c.b + fur_streak, 0.0, 1.0), 1.0)
 				"deer_dark":
-					c = _jitter(Color("#54341E"), 0.05, x, y, 22)
-					if y >= 13: c = Color("#241812") # Pezuñas
+					c = _jitter(Color("#52331E"), 0.045, x, y, 22).darkened(v_grad * 0.18)
+					if y >= 25:
+						c = _jitter(Color("#241812"), 0.03, x, y, 23) # Pezuña definida
 				"fox_fur":
-					c = _jitter(Color("#DC6624"), 0.06, x, y, 31)
-					if y < 3: c = c.darkened(0.16)
-					if y > 11: c = _jitter(Color("#F4ECE0"), 0.04, x, y, 32)
+					var base_f: Color = Color("#E26A24").darkened(v_grad * 0.14)
+					if y < 6:
+						base_f = Color("#B84C16") # Sombreado dorsal
+					elif y > 23:
+						base_f = Color("#F6EFE4") # Pecho crema
+					c = _jitter(base_f, 0.05, x, y, 31)
+					c = Color(clampf(c.r + fur_streak, 0.0, 1.0), clampf(c.g + fur_streak, 0.0, 1.0), clampf(c.b + fur_streak, 0.0, 1.0), 1.0)
 				"fox_cream":
-					c = _jitter(Color("#F2EAE0"), 0.04, x, y, 33)
+					c = _jitter(Color("#F6EFE4"), 0.04, x, y, 33).darkened(v_grad * 0.09)
 				"bird_feather":
-					var stripe: bool = (y % 3 == 0 and x % 2 == 0)
-					c = _jitter(Color("#F2EDE4") if not stripe else Color("#CBBFA8"), 0.05, x, y, 41)
+					var row_f: int = y / 5
+					var col_f: int = (x + (row_f % 2) * 3) % 6
+					var is_rim: bool = (y % 5 == 4) or (col_f == 0)
+					var base_b: Color = Color("#F4EFE6") if not is_rim else Color("#C8B99E")
+					if y >= 10 and y <= 18 and x >= 6 and x <= 25:
+						base_b = base_b.lerp(Color("#D8C29C"), 0.45)
+					c = _jitter(base_b, 0.04, x, y, 41).darkened(v_grad * 0.12)
 				"cat_orange":
-					var tabby: bool = (y % 4 == 0 or (x % 5 == 0 and y % 2 == 0))
-					c = _jitter(Color("#EE8A34") if not tabby else Color("#BA5A18"), 0.05, x, y, 51)
-					if y > 13: c = _jitter(Color("#F8E2C6"), 0.04, x, y, 53)
+					# Pelaje atigrado cálido realista para Tomate (rayas tabby + degradado + panza crema)
+					var stripe_wave: int = int(sin(float(x) * 0.35) * 2.0)
+					var is_tabby: bool = ((y + stripe_wave) % 7 == 0) or ((y + stripe_wave) % 7 == 1 and x % 2 == 0) or ((x % 9 == 0) and y < 22)
+					var base_c: Color = Color("#F29238") if not is_tabby else Color("#B85816")
+					if y < 5:
+						base_c = base_c.lightened(0.06)
+					elif y > 25:
+						base_c = Color("#FAF0DF") # Barriga y bordes crema suave
+					c = _jitter(base_c, 0.045, x, y, 51).darkened(v_grad * 0.10)
+					c = Color(clampf(c.r + fur_streak, 0.0, 1.0), clampf(c.g + fur_streak, 0.0, 1.0), clampf(c.b + fur_streak, 0.0, 1.0), 1.0)
 				"cat_cream":
-					c = _jitter(Color("#F8E2C6"), 0.04, x, y, 52)
+					c = _jitter(Color("#FAF0DF"), 0.035, x, y, 52).darkened(v_grad * 0.08)
+					if y >= 27:
+						c = _jitter(Color("#FFF9EE"), 0.025, x, y, 54) # Patitas claras
+				"cat_pink":
+					c = _jitter(Color("#F2A6AE"), 0.04, x, y, 55).darkened(v_grad * 0.10)
 				"ash_armor":
-					c = _jitter(Color("#202636"), 0.05, x, y, 61)
-					if x == 7 or x == 8 or y == 7:
-						if (x + y) % 2 == 0: c = Color("#2EC4B6")
-					if y == 0 or y == 15 or x == 0 or x == 15: c = Color("#3A4560")
+					c = _jitter(Color("#202636"), 0.045, x, y, 61).darkened(v_grad * 0.12)
+					if x == 15 or x == 16 or y == 15:
+						if (x + y) % 2 == 0:
+							c = Color("#2EC4B6")
+					if y <= 1 or y >= 30 or x <= 1 or x >= 30:
+						c = Color("#3A4560")
 				"ash_face":
 					c = _jitter(Color("#1A1E2C"), 0.04, x, y, 62)
-					if (y == 6 or y == 7) and ((x >= 3 and x <= 5) or (x >= 10 and x <= 12)):
+					if (y >= 12 and y <= 15) and ((x >= 6 and x <= 10) or (x >= 21 and x <= 25)):
 						c = Color("#FFB833")
-					elif y == 11 and x >= 5 and x <= 10:
+					elif y >= 22 and y <= 24 and x >= 10 and x <= 21:
 						c = Color("#2EC4B6")
 				"boss_bark":
-					c = _jitter(Color("#463226") if x % 3 != 0 else Color("#302016"), 0.05, x, y, 71)
-					if (x == 7 or x == 8) and y >= 4 and y <= 11: c = Color("#F4B942")
+					var groove: bool = (x % 5 == 0 or (x + y / 4) % 9 == 0)
+					c = _jitter(Color("#4A3528") if not groove else Color("#2C1E14"), 0.05, x, y, 71).darkened(v_grad * 0.14)
+					if (x >= 14 and x <= 17) and y >= 8 and y <= 23:
+						c = Color("#F4B942")
 				"boss_moss":
-					c = _jitter(Color("#44803E"), 0.07, x, y, 72)
+					c = _jitter(Color("#468640"), 0.07, x, y, 72).darkened(v_grad * 0.14)
 				"villager_robe":
-					c = _jitter(Color("#3C6E78") if x % 4 != 0 else Color("#2F5A64"), 0.05, x, y, 81)
-					if y == 9 or y == 10: c = Color("#7A4E2C") # Cinturón
-					if y == 9 and (x == 7 or x == 8): c = Color("#F4B942") # Hebilla
+					var fold: bool = (x % 6 == 0)
+					c = _jitter(Color("#3C727E") if not fold else Color("#2C5862"), 0.045, x, y, 81).darkened(v_grad * 0.12)
+					if y >= 18 and y <= 21:
+						c = _jitter(Color("#7A4E2C"), 0.04, x, y, 85) # Cinturón de cuero
+					if y >= 18 and y <= 21 and x >= 14 and x <= 17:
+						c = Color("#F4B942") # Hebilla dorada
 				"villager_skin":
-					c = _jitter(Color("#E0B28C"), 0.04, x, y, 82)
-					if y < 3: c = _jitter(Color("#6A4428"), 0.05, x, y, 83) # Cabello
+					c = _jitter(Color("#E4B690"), 0.035, x, y, 82).darkened(v_grad * 0.08)
+					if y < 6:
+						c = _jitter(Color("#6A4428"), 0.05, x, y, 83) # Cabello
 				"villager_hat":
-					c = _jitter(Color("#C99E54"), 0.06, x, y, 84)
-					if y > 12: c = Color("#8E3C3C")
+					var weave: bool = ((x + y) % 4 == 0)
+					c = _jitter(Color("#CFA458") if not weave else Color("#B4883E"), 0.05, x, y, 84)
+					if y >= 25:
+						c = Color("#8E3C3C")
 				_:
 					c = _jitter(Color("#8892A0"), 0.05, x, y, 99)
 			img.set_pixel(x, y, c)

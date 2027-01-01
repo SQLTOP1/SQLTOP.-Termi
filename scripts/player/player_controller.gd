@@ -37,10 +37,10 @@ var fly_down_held: bool = false
 var slab_mode: bool = false
 var hp: float = 100.0
 var hunger: float = 100.0
-var respawn_pos := Vector3(8.5, 16.0, 8.5)
+var respawn_pos := Vector3(8.5, 34.0, 8.5)
 var mission_step: int = 0
 
-var _fall_start_y: float = 15.0
+var _fall_start_y: float = 34.0
 var _was_on_floor: bool = false
 
 # 24 slots: 0..6 en hotbar + 7..23 en mochila
@@ -52,6 +52,8 @@ var _mine_cell := Vector3i(-999, -999, -999)
 var _mine_prog: float = 0.0
 var _mine_need: float = 1.0
 var _mine_tick: float = 0.0
+var _mine_can_drop: bool = true
+var _mine_req_tier: int = 0
 var _step_timer: float = 0.0
 var _save_timer: float = 0.0
 var _look_touch_id: int = -1
@@ -143,8 +145,10 @@ func _build_wireframe_cube(s: float) -> MeshInstance3D:
 	]
 	for e_raw in edges:
 		var e: Array = e_raw
-		st.add_vertex(e[0] as Vector3)
-		st.add_vertex(e[1] as Vector3)
+		var p0: Vector3 = e[0]
+		var p1: Vector3 = e[1]
+		st.add_vertex(p0)
+		st.add_vertex(p1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	var mat := StandardMaterial3D.new()
@@ -270,9 +274,28 @@ func _get_pick_speed(item_id: int) -> float:
 
 func _get_axe_speed(item_id: int) -> float:
 	if item_id >= 80 and item_id <= 86:
-		var speeds: Array[float] = [1.4, 1.8, 2.2, 2.7, 3.3, 4.0, 5.0]
+		var speeds: Array[float] = [2.6, 3.2, 3.6, 4.2, 4.8, 5.5, 6.5]
 		return speeds[clampi(item_id - 80, 0, 6)]
 	return 1.0
+
+func _get_pick_tier(item_id: int) -> int:
+	if item_id == 70:
+		return 1 # Madera
+	if item_id >= 71 and item_id <= 73:
+		return 2 # Piedra / Cobre / Bronce
+	if item_id == 74:
+		return 3 # Hierro
+	if item_id == 75 or item_id == 76:
+		return 4 # Acero / Titanio
+	return 0
+
+func _tier_name(tier: int) -> String:
+	match tier:
+		1: return "Madera"
+		2: return "Piedra"
+		3: return "Hierro"
+		4: return "Acero"
+		_: return "Madera"
 
 func start_mine_or_attack() -> void:
 	if ray == null or camera == null:
@@ -329,7 +352,7 @@ func _block_to_drop_id(bid: int) -> int:
 		return VoxelWorld.B.DIRT
 	if bid == VoxelWorld.B.CAMPFIRE:
 		return 29
-	if bid >= VoxelWorld.B.ORE_COAL and bid <= VoxelWorld.B.ORE_LI:
+	if bid >= VoxelWorld.B.ORE_C and bid <= VoxelWorld.B.ORE_LI:
 		return ElementsDB.get_ore_drop_id(bid)
 	if bid == VoxelWorld.B.CRAFT_TABLE:
 		return 90
@@ -702,23 +725,36 @@ func _update_mining(delta: float) -> void:
 	if cell != _mine_cell:
 		_mine_cell = cell
 		_mine_prog = 0.0
+		_mine_can_drop = true
+		_mine_req_tier = 0
 		if GameState.creative_mode:
 			_mine_need = 0.08
 		else:
 			var info: Dictionary = VoxelWorld.BLOCK_INFO.get(id, VoxelWorld.BLOCK_INFO[3])
-			var hard: float = float(info["hard"])
+			var hard: float = float(info.get("hard", 1.5))
+			var req_tier: int = int(info.get("min_tier", 0))
+			var pref_tool: String = str(info.get("tool", "hand"))
+			_mine_req_tier = req_tier
 			var mult: float = 1.0
-			if has_item:
-				if id == VoxelWorld.B.LOG or id == VoxelWorld.B.PLANKS or id == VoxelWorld.B.CRAFT_TABLE or id == VoxelWorld.B.CHEST or id == VoxelWorld.B.CHAIR or id == VoxelWorld.B.TABLE:
-					mult = _get_axe_speed(sel_id)
+			if pref_tool == "axe":
+				mult = _get_axe_speed(sel_id) if has_item else 1.0
+				_mine_need = maxf(0.22, hard / mult)
+			elif pref_tool == "pick":
+				var cur_tier: int = _get_pick_tier(sel_id) if has_item else 0
+				if cur_tier < req_tier:
+					_mine_can_drop = false
+					_mine_need = maxf(1.2, hard * 3.5)
+					emit_signal("notify_corner", "Requiere Pico de %s o superior" % _tier_name(req_tier))
 				else:
-					mult = _get_pick_speed(sel_id)
-			_mine_need = maxf(0.14, hard / mult)
+					mult = _get_pick_speed(sel_id) if has_item else 1.0
+					_mine_need = maxf(0.24, hard / mult)
+			else:
+				_mine_need = maxf(0.20, hard)
 
 	_mine_prog += delta
 	_mine_tick -= delta
 	if _mine_tick <= 0.0:
-		_mine_tick = 0.22
+		_mine_tick = 0.22 if _mine_can_drop else 0.30
 		if fp_hand != null:
 			fp_hand.trigger_swing()
 		GameState.play_sfx("mine")
@@ -727,7 +763,7 @@ func _update_mining(delta: float) -> void:
 	if crack_overlay != null and crack_mat != null:
 		crack_overlay.visible = true
 		crack_overlay.global_position = Vector3(float(cell.x) + 0.5, float(cell.y) + 0.5, float(cell.z) + 0.5)
-		crack_mat.albedo_color = Color(0.08, 0.07, 0.1, pct * 0.62)
+		crack_mat.albedo_color = Color(0.08, 0.07, 0.1, pct * 0.68) if _mine_can_drop else Color(0.45, 0.10, 0.10, pct * 0.58)
 	emit_signal("mining_progress", pct)
 
 	if _mine_prog >= _mine_need:
@@ -739,9 +775,12 @@ func _update_mining(delta: float) -> void:
 		GameState.play_sfx("break")
 
 		if not GameState.creative_mode:
-			world.spawn_drop(drop_id, 1, break_pos, self)
-			if id == VoxelWorld.B.LEAVES and randf() < 0.35:
-				world.spawn_drop(23, 1, break_pos + Vector3(0.2, 0.0, 0.0), self)
+			if _mine_can_drop:
+				world.spawn_drop(drop_id, 1, break_pos, self)
+				if id == VoxelWorld.B.LEAVES and randf() < 0.35:
+					world.spawn_drop(23, 1, break_pos + Vector3(0.2, 0.0, 0.0), self)
+			else:
+				emit_signal("notify_corner", "Sin botín · Requiere Pico de %s o superior" % _tier_name(_mine_req_tier))
 			hunger = maxf(0.0, hunger - 0.42)
 			emit_signal("vitals_changed", hp, hunger)
 
