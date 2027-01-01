@@ -1381,12 +1381,12 @@ func _emit_special_block(verts: PackedVector3Array, norms: PackedVector3Array, u
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.18, 0.32, 0.18), Vector3(0.64, 0.28, 0.64), a, false, true)
 		elif a == B.BED:
 			# Cama real de 2 bloques de largo (estructura madera + 4 patas + cabecera + almohada blanca + edredón carmesí)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.LOG, do_col)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.18, 0.04), Vector3(0.92, 0.16, 1.92), B.PLANKS, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.34, 0.04), Vector3(0.92, 0.44, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.34, 0.04), Vector3(0.92, 0.44, 0.14), B.LOG, do_col)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.10, 0.34, 0.20), Vector3(0.80, 0.20, 0.42), B.SNOW, do_col)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.06, 0.34, 0.62), Vector3(0.88, 0.22, 1.32), a, do_col)
 		elif a == B.CHAIR:
