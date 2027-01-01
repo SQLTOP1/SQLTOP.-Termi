@@ -1,0 +1,6 @@
+1. Crea un repositorio nuevo en GitHub desde tu navegador móvil (por ejemplo: terralum-android).
+2. Descomprime este .zip y sube todos los archivos a la raíz del repositorio (incluyendo .github/workflows/build-android-apk.yml).
+3. Entra a la pestaña "Actions" de tu repositorio en GitHub y verifica que el flujo "Build Terralum Android APK" comience solo (o pulsa "Run workflow").
+4. Espera 2 a 4 minutos hasta que aparezca el check verde de compilación completada.
+5. Entra al flujo completado, baja hasta la sección "Artifacts" y descarga "Terralum-Android-APK".
+6. Descomprime el archivo descargado, instala Terralum-Android.apk en tu teléfono Android y disfruta el juego.

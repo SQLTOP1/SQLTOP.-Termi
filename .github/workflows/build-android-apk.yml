@@ -1,0 +1,51 @@
+name: Build Terralum Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    name: Compilar Terralum APK (Godot 4.3)
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Keystore Debug y Plantillas Android
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          mkdir -p ~/.config/godot
+          mkdir -p build
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore debug.keystore -storepass android \
+            -dname "CN=TerralumDebug,O=SQLTOP,C=US" -validity 9999 -deststoretype pkcs12
+          KEYSTORE_ABS="$(pwd)/debug.keystore"
+          cat << EOF > ~/.config/godot/editor_settings-4.tres
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/debug_keystore = "${KEYSTORE_ABS}"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/android_sdk_path = "${ANDROID_HOME:-/opt/android-sdk}"
+          EOF
+
+      - name: Importar recursos de Godot 4
+        run: |
+          godot --headless --import --quit || true
+
+      - name: Exportar APK Android
+        run: |
+          godot --headless --verbose --export-debug "Android" build/Terralum-Android.apk
+          ls -lh build/Terralum-Android.apk
+
+      - name: Publicar APK descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terralum-Android-APK
+          path: build/Terralum-Android.apk
+          retention-days: 30
