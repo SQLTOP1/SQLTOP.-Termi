@@ -9,7 +9,7 @@ func _ready() -> void:
 
 	var world := VoxelWorld.new()
 	world.enable_collision = true
-	world.max_chunks_per_frame = 2
+	world.max_chunks_per_frame = 1
 	add_child(world)
 
 	_player = PlayerController.new()
@@ -26,7 +26,6 @@ func _ready() -> void:
 		loaded = _player.load_progress()
 
 	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 16.0, 8.5)
-	# Precarga ligera (radio 1 = 9 chunks) para arranque rápido sin congelar Android
 	world.preload_around(spawn_center, 1)
 	if not loaded:
 		var gy: float = world.get_ground_y(8.5, 8.5)

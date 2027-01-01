@@ -1,11 +1,14 @@
 extends CharacterBody3D
 class_name VoxelMob
 
-enum FSM { IDLE, PATROL, ALERT, CHASE, ATTACK, FLEE }
+enum FSM { IDLE, PATROL, ALERT, CHASE, ATTACK, FLEE, DEAD }
 
 @export var mob_type: String = "deer" # deer, sheep, bird, fox, orange_cat, ashstalker, sylvarok_boss
-var sky_ref: SkyController
-var player_ref: PlayerController
+var world_ref: VoxelWorld = null
+var sky_ref: SkyController = null
+var player_ref: PlayerController = null
+var herd_anchor: Vector3 = Vector3.ZERO
+var decorative_mode: bool = false
 
 var hp: float = 50.0
 var max_hp: float = 50.0
@@ -18,13 +21,22 @@ var _timer: float = 2.0
 var _walk_phase: float = 0.0
 var _hurt_t: float = 0.0
 var _atk_cd: float = 0.0
+var _atk_anim: float = 0.0
+var _blink_t: float = 3.0
 var _wander_angle: float = 0.0
+var _death_t: float = 0.0
 
-var visual_root: Node3D
-var head_node: Node3D
+var visual_root: Node3D = null
+var head_node: Node3D = null
+var tail_node: Node3D = null
+var eye_nodes: Array[Node3D] = []
 var limbs: Array[Node3D] = []
 var body_mats: Array[StandardMaterial3D] = []
 var base_colors: Array[Color] = []
+
+var hp_bar_root: Node3D = null
+var hp_bar_fill: MeshInstance3D = null
+var _hp_bar_hide_t: float = 0.0
 
 const GRAVITY := 24.0
 
@@ -36,10 +48,10 @@ func _ready() -> void:
 	var cap := CapsuleShape3D.new()
 	if mob_type == "sylvarok_boss":
 		cap.radius = 0.72; cap.height = 3.2
-		max_hp = 260.0; move_speed = 2.8; is_hostile = true
+		max_hp = 240.0; move_speed = 2.8; is_hostile = true
 	elif mob_type == "ashstalker":
 		cap.radius = 0.36; cap.height = 1.85
-		max_hp = 90.0; move_speed = 3.6; is_hostile = true
+		max_hp = 85.0; move_speed = 3.6; is_hostile = true
 	elif mob_type == "orange_cat":
 		cap.radius = 0.28; cap.height = 0.72
 		max_hp = 80.0; move_speed = 4.2; is_ally = true
@@ -51,14 +63,14 @@ func _ready() -> void:
 		max_hp = 40.0; move_speed = 3.8
 	elif mob_type == "sheep":
 		cap.radius = 0.40; cap.height = 1.05
-		max_hp = 50.0; move_speed = 1.9
-	else: # deer
+		max_hp = 48.0; move_speed = 1.9
+	else:
 		cap.radius = 0.42; cap.height = 1.35
-		max_hp = 60.0; move_speed = 2.6
+		max_hp = 55.0; move_speed = 2.6
 
 	hp = max_hp
 	col.shape = cap
-	col.position = Vector3(0, cap.height * 0.5, 0)
+	col.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	add_child(col)
 
 	visual_root = Node3D.new()
@@ -67,245 +79,363 @@ func _ready() -> void:
 	# Sombra de contacto suave bajo el mob
 	var shadow := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = cap.radius * 1.05
-	cyl.bottom_radius = cap.radius * 1.05
+	cyl.top_radius = cap.radius * 1.08
+	cyl.bottom_radius = cap.radius * 1.08
 	cyl.height = 0.02
 	shadow.mesh = cyl
-	shadow.position = Vector3(0, 0.02, 0)
+	shadow.position = Vector3(0.0, 0.02, 0.0)
 	var smat := StandardMaterial3D.new()
 	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.albedo_color = Color(0.05, 0.06, 0.1, 0.36)
+	smat.albedo_color = Color(0.05, 0.06, 0.1, 0.38)
 	shadow.material_override = smat
 	add_child(shadow)
 
-	# Carga automática de modelo .glb de Blockbench si existe en res://assets/models/
-	var glb_path := "res://assets/models/%s.glb" % mob_type
+	_build_hp_bar(cap.height + 0.45)
+
+	var glb_path: String = "res://assets/models/%s.glb" % mob_type
 	if ResourceLoader.exists(glb_path):
 		var packed := load(glb_path) as PackedScene
-		if packed:
+		if packed != null:
 			visual_root.add_child(packed.instantiate())
 			return
 
 	_build_articulated_voxel_rig()
 
-func _part(parent: Node3D, sz: Vector3, pos: Vector3, col: Color, top_pivot: bool = false) -> Node3D:
+func _build_hp_bar(y_height: float) -> void:
+	hp_bar_root = Node3D.new()
+	hp_bar_root.position = Vector3(0.0, y_height, 0.0)
+	hp_bar_root.visible = false
+	add_child(hp_bar_root)
+
+	var bg := MeshInstance3D.new()
+	var bgm := BoxMesh.new()
+	bgm.size = Vector3(1.06, 0.12, 0.03)
+	bg.mesh = bgm
+	var bgmat := StandardMaterial3D.new()
+	bgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bgmat.albedo_color = Color(0.08, 0.09, 0.14, 0.85)
+	bgmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bg.material_override = bgmat
+	hp_bar_root.add_child(bg)
+
+	hp_bar_fill = MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(1.0, 0.08, 0.04)
+	hp_bar_fill.mesh = fm
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.albedo_color = Color("#E84A4A") if is_hostile else Color("#52C46A")
+	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	hp_bar_fill.material_override = fmat
+	hp_bar_root.add_child(hp_bar_fill)
+
+func _part_tex(parent: Node3D, sz: Vector3, pos: Vector3, tex_key: String, top_pivot: bool = false, tint: Color = Color.WHITE, emit_col: Color = Color.BLACK) -> Node3D:
 	var piv := Node3D.new()
-	piv.position = pos + (Vector3(0, sz.y * 0.5, 0) if top_pivot else Vector3.ZERO)
+	piv.position = pos + (Vector3(0.0, sz.y * 0.5, 0.0) if top_pivot else Vector3.ZERO)
 	parent.add_child(piv)
 
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
-	mi.position = Vector3(0, -sz.y * 0.5, 0) if top_pivot else Vector3.ZERO
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.85
+	mi.position = Vector3(0.0, -sz.y * 0.5, 0.0) if top_pivot else Vector3.ZERO
+	var mat: StandardMaterial3D = TexFactory.make_mob_mat(tex_key, tint, emit_col != Color.BLACK, emit_col)
 	mi.material_override = mat
 	piv.add_child(mi)
 	body_mats.append(mat)
-	base_colors.append(col)
+	base_colors.append(tint)
 	return piv
+
+func _eye(parent: Node3D, pos: Vector3, col: Color, emissive: bool = false) -> Node3D:
+	var e := Node3D.new()
+	e.position = pos
+	parent.add_child(e)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.065, 0.065, 0.04)
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	if emissive:
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	e.add_child(mi)
+	eye_nodes.append(e)
+	return e
 
 func _build_articulated_voxel_rig() -> void:
 	match mob_type:
 		"deer":
-			var fur := Color("#B0764C"); var dark := Color("#6E442A"); var antler := Color("#DCD0B8")
-			_part(visual_root, Vector3(0.54, 0.46, 0.92), Vector3(0, 0.72, 0), fur)
-			head_node = _part(visual_root, Vector3(0.36, 0.34, 0.42), Vector3(0, 1.05, 0.48), fur)
-			_part(head_node, Vector3(0.20, 0.16, 0.18), Vector3(0, -0.05, 0.24), Color("#D8B898"))
-			_part(head_node, Vector3(0.06, 0.06, 0.05), Vector3(-0.14, 0.05, 0.19), Color("#14182E"))
-			_part(head_node, Vector3(0.06, 0.06, 0.05), Vector3( 0.14, 0.05, 0.19), Color("#14182E"))
-			_part(head_node, Vector3(0.06, 0.24, 0.06), Vector3(-0.12, 0.24, -0.02), antler)
-			_part(head_node, Vector3(0.06, 0.24, 0.06), Vector3( 0.12, 0.24, -0.02), antler)
-			_part(visual_root, Vector3(0.14, 0.14, 0.18), Vector3(0, 0.82, -0.50), Color("#F2E9DC"))
-			limbs.append(_part(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(-0.18, 0.28,  0.30), dark, true))
-			limbs.append(_part(visual_root, Vector3(0.14, 0.56, 0.14), Vector3( 0.18, 0.28,  0.30), dark, true))
-			limbs.append(_part(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(-0.18, 0.28, -0.30), dark, true))
-			limbs.append(_part(visual_root, Vector3(0.14, 0.56, 0.14), Vector3( 0.18, 0.28, -0.30), dark, true))
+			_part_tex(visual_root, Vector3(0.54, 0.46, 0.92), Vector3(0.0, 0.72, 0.0), "deer_fur")
+			head_node = _part_tex(visual_root, Vector3(0.36, 0.34, 0.42), Vector3(0.0, 1.06, 0.48), "deer_fur")
+			_part_tex(head_node, Vector3(0.20, 0.16, 0.18), Vector3(0.0, -0.05, 0.24), "cat_cream")
+			_part_tex(head_node, Vector3(0.08, 0.16, 0.06), Vector3(-0.18, 0.16, -0.05), "deer_fur")
+			_part_tex(head_node, Vector3(0.08, 0.16, 0.06), Vector3(0.18, 0.16, -0.05), "deer_fur")
+			_eye(head_node, Vector3(-0.15, 0.05, 0.20), Color("#14182E"))
+			_eye(head_node, Vector3(0.15, 0.05, 0.20), Color("#14182E"))
+			_part_tex(head_node, Vector3(0.06, 0.28, 0.06), Vector3(-0.11, 0.26, -0.02), "sheep_wool")
+			_part_tex(head_node, Vector3(0.06, 0.28, 0.06), Vector3(0.11, 0.26, -0.02), "sheep_wool")
+			tail_node = _part_tex(visual_root, Vector3(0.14, 0.14, 0.20), Vector3(0.0, 0.84, -0.50), "sheep_wool")
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(-0.18, 0.28, 0.30), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(0.18, 0.28, 0.30), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(-0.18, 0.28, -0.30), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.56, 0.14), Vector3(0.18, 0.28, -0.30), "deer_dark", true))
 		"sheep":
-			var wool := Color("#F0ECE1"); var face := Color("#C9B29B")
-			_part(visual_root, Vector3(0.68, 0.54, 0.86), Vector3(0, 0.58, 0), wool)
-			head_node = _part(visual_root, Vector3(0.36, 0.34, 0.38), Vector3(0, 0.76, 0.48), face)
-			_part(head_node, Vector3(0.38, 0.14, 0.34), Vector3(0, 0.18, -0.02), wool)
-			_part(head_node, Vector3(0.06, 0.06, 0.04), Vector3(-0.12, 0.03, 0.19), Color("#14182E"))
-			_part(head_node, Vector3(0.06, 0.06, 0.04), Vector3( 0.12, 0.03, 0.19), Color("#14182E"))
-			limbs.append(_part(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(-0.20, 0.18,  0.26), face, true))
-			limbs.append(_part(visual_root, Vector3(0.15, 0.36, 0.15), Vector3( 0.20, 0.18,  0.26), face, true))
-			limbs.append(_part(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(-0.20, 0.18, -0.26), face, true))
-			limbs.append(_part(visual_root, Vector3(0.15, 0.36, 0.15), Vector3( 0.20, 0.18, -0.26), face, true))
+			_part_tex(visual_root, Vector3(0.70, 0.56, 0.88), Vector3(0.0, 0.58, 0.0), "sheep_wool")
+			head_node = _part_tex(visual_root, Vector3(0.36, 0.34, 0.38), Vector3(0.0, 0.76, 0.48), "sheep_face")
+			_part_tex(head_node, Vector3(0.38, 0.14, 0.34), Vector3(0.0, 0.18, -0.02), "sheep_wool")
+			_part_tex(head_node, Vector3(0.10, 0.12, 0.06), Vector3(-0.20, 0.06, -0.02), "sheep_face")
+			_part_tex(head_node, Vector3(0.10, 0.12, 0.06), Vector3(0.20, 0.06, -0.02), "sheep_face")
+			_eye(head_node, Vector3(-0.12, 0.03, 0.19), Color("#14182E"))
+			_eye(head_node, Vector3(0.12, 0.03, 0.19), Color("#14182E"))
+			tail_node = _part_tex(visual_root, Vector3(0.18, 0.16, 0.16), Vector3(0.0, 0.62, -0.48), "sheep_wool")
+			limbs.append(_part_tex(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(-0.20, 0.18, 0.26), "sheep_face", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(0.20, 0.18, 0.26), "sheep_face", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(-0.20, 0.18, -0.26), "sheep_face", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.15, 0.36, 0.15), Vector3(0.20, 0.18, -0.26), "sheep_face", true))
 		"bird":
-			var feather := Color("#F4EFE6"); var beak := Color("#F4B942")
-			_part(visual_root, Vector3(0.34, 0.28, 0.44), Vector3(0, 0.30, 0), feather)
-			head_node = _part(visual_root, Vector3(0.22, 0.24, 0.22), Vector3(0, 0.48, 0.22), feather)
-			_part(head_node, Vector3(0.10, 0.07, 0.12), Vector3(0, -0.02, 0.15), beak)
-			_part(head_node, Vector3(0.05, 0.09, 0.14), Vector3(0, 0.14, 0.02), Color("#D64550"))
-			limbs.append(_part(visual_root, Vector3(0.06, 0.20, 0.28), Vector3(-0.20, 0.32, 0), Color("#E2D9C8"), true))
-			limbs.append(_part(visual_root, Vector3(0.06, 0.20, 0.28), Vector3( 0.20, 0.32, 0), Color("#E2D9C8"), true))
-			limbs.append(_part(visual_root, Vector3(0.06, 0.18, 0.06), Vector3(-0.08, 0.09, 0), beak, true))
-			limbs.append(_part(visual_root, Vector3(0.06, 0.18, 0.06), Vector3( 0.08, 0.09, 0), beak, true))
+			_part_tex(visual_root, Vector3(0.34, 0.28, 0.44), Vector3(0.0, 0.30, 0.0), "bird_feather")
+			head_node = _part_tex(visual_root, Vector3(0.22, 0.24, 0.22), Vector3(0.0, 0.48, 0.22), "bird_feather")
+			_part_tex(head_node, Vector3(0.10, 0.07, 0.12), Vector3(0.0, -0.02, 0.15), "cat_orange")
+			_eye(head_node, Vector3(-0.10, 0.03, 0.10), Color("#14182E"))
+			_eye(head_node, Vector3(0.10, 0.03, 0.10), Color("#14182E"))
+			tail_node = _part_tex(visual_root, Vector3(0.16, 0.08, 0.22), Vector3(0.0, 0.34, -0.28), "bird_feather")
+			limbs.append(_part_tex(visual_root, Vector3(0.06, 0.20, 0.28), Vector3(-0.20, 0.32, 0.0), "bird_feather", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.06, 0.20, 0.28), Vector3(0.20, 0.32, 0.0), "bird_feather", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.06, 0.18, 0.06), Vector3(-0.08, 0.09, 0.0), "cat_orange", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.06, 0.18, 0.06), Vector3(0.08, 0.09, 0.0), "cat_orange", true))
 		"fox":
-			var orange := Color("#D96B2B"); var tip := Color("#F4EFE6")
-			_part(visual_root, Vector3(0.40, 0.32, 0.72), Vector3(0, 0.40, 0), orange)
-			head_node = _part(visual_root, Vector3(0.34, 0.28, 0.34), Vector3(0, 0.50, 0.42), orange)
-			_part(head_node, Vector3(0.16, 0.12, 0.18), Vector3(0, -0.06, 0.22), tip)
-			_part(head_node, Vector3(0.08, 0.14, 0.06), Vector3(-0.12, 0.18, -0.04), Color("#3A241A"))
-			_part(head_node, Vector3(0.08, 0.14, 0.06), Vector3( 0.12, 0.18, -0.04), Color("#3A241A"))
-			_part(visual_root, Vector3(0.20, 0.18, 0.44), Vector3(0, 0.38, -0.52), orange)
-			_part(visual_root, Vector3(0.18, 0.16, 0.16), Vector3(0, 0.38, -0.74), tip)
-			limbs.append(_part(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(-0.13, 0.14,  0.24), Color("#3A241A"), true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.28, 0.10), Vector3( 0.13, 0.14,  0.24), Color("#3A241A"), true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(-0.13, 0.14, -0.24), Color("#3A241A"), true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.28, 0.10), Vector3( 0.13, 0.14, -0.24), Color("#3A241A"), true))
+			_part_tex(visual_root, Vector3(0.40, 0.32, 0.72), Vector3(0.0, 0.40, 0.0), "fox_fur")
+			head_node = _part_tex(visual_root, Vector3(0.34, 0.28, 0.34), Vector3(0.0, 0.50, 0.42), "fox_fur")
+			_part_tex(head_node, Vector3(0.16, 0.12, 0.18), Vector3(0.0, -0.06, 0.22), "fox_cream")
+			_part_tex(head_node, Vector3(0.08, 0.15, 0.06), Vector3(-0.12, 0.18, -0.04), "deer_dark")
+			_part_tex(head_node, Vector3(0.08, 0.15, 0.06), Vector3(0.12, 0.18, -0.04), "deer_dark")
+			_eye(head_node, Vector3(-0.11, 0.02, 0.17), Color("#1A1A22"))
+			_eye(head_node, Vector3(0.11, 0.02, 0.17), Color("#1A1A22"))
+			tail_node = _part_tex(visual_root, Vector3(0.20, 0.18, 0.46), Vector3(0.0, 0.38, -0.52), "fox_fur")
+			_part_tex(tail_node, Vector3(0.18, 0.16, 0.16), Vector3(0.0, 0.0, -0.26), "fox_cream")
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(-0.13, 0.14, 0.24), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(0.13, 0.14, 0.24), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(-0.13, 0.14, -0.24), "deer_dark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.28, 0.10), Vector3(0.13, 0.14, -0.24), "deer_dark", true))
 		"orange_cat":
-			# Compañero aliado: Gato naranja voxel articulado
-			var cat := Color("#E88B38"); var cream := Color("#F7DEC0")
-			_part(visual_root, Vector3(0.36, 0.28, 0.64), Vector3(0, 0.34, 0), cat)
-			head_node = _part(visual_root, Vector3(0.32, 0.28, 0.30), Vector3(0, 0.46, 0.36), cat)
-			_part(head_node, Vector3(0.16, 0.10, 0.08), Vector3(0, -0.05, 0.16), cream)
-			_part(head_node, Vector3(0.08, 0.11, 0.06), Vector3(-0.11, 0.17, 0.0), cat)
-			_part(head_node, Vector3(0.08, 0.11, 0.06), Vector3( 0.11, 0.17, 0.0), cat)
-			_part(head_node, Vector3(0.06, 0.06, 0.04), Vector3(-0.09, 0.02, 0.15), Color("#2EC4B6"))
-			_part(head_node, Vector3(0.06, 0.06, 0.04), Vector3( 0.09, 0.02, 0.15), Color("#2EC4B6"))
-			_part(visual_root, Vector3(0.08, 0.34, 0.08), Vector3(0, 0.50, -0.34), cat)
-			limbs.append(_part(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12,  0.22), cream, true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.24, 0.10), Vector3( 0.12, 0.12,  0.22), cream, true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12, -0.22), cream, true))
-			limbs.append(_part(visual_root, Vector3(0.10, 0.24, 0.10), Vector3( 0.12, 0.12, -0.22), cream, true))
+			_part_tex(visual_root, Vector3(0.36, 0.28, 0.64), Vector3(0.0, 0.34, 0.0), "cat_orange")
+			head_node = _part_tex(visual_root, Vector3(0.32, 0.28, 0.30), Vector3(0.0, 0.46, 0.36), "cat_orange")
+			_part_tex(head_node, Vector3(0.16, 0.10, 0.08), Vector3(0.0, -0.05, 0.16), "cat_cream")
+			_part_tex(head_node, Vector3(0.08, 0.12, 0.06), Vector3(-0.11, 0.17, 0.0), "cat_orange")
+			_part_tex(head_node, Vector3(0.08, 0.12, 0.06), Vector3(0.11, 0.17, 0.0), "cat_orange")
+			_eye(head_node, Vector3(-0.09, 0.02, 0.15), Color("#2EC4B6"), true)
+			_eye(head_node, Vector3(0.09, 0.02, 0.15), Color("#2EC4B6"), true)
+			tail_node = _part_tex(visual_root, Vector3(0.08, 0.36, 0.08), Vector3(0.0, 0.48, -0.34), "cat_orange")
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12, 0.22), "cat_cream", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(0.12, 0.12, 0.22), "cat_cream", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(-0.12, 0.12, -0.22), "cat_cream", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.10, 0.24, 0.10), Vector3(0.12, 0.12, -0.22), "cat_cream", true))
 		"sylvarok_boss":
-			var bark := Color("#4B3629"); var moss := Color("#4E8E46"); var core := Color("#F4B942")
-			_part(visual_root, Vector3(1.25, 1.35, 0.85), Vector3(0, 1.75, 0), bark)
-			_part(visual_root, Vector3(0.42, 0.48, 0.12), Vector3(0, 1.78, 0.44), core)
-			_part(visual_root, Vector3(1.35, 0.34, 0.92), Vector3(0, 2.48, 0), moss)
-			head_node = _part(visual_root, Vector3(0.74, 0.66, 0.72), Vector3(0, 2.86, 0.12), bark)
-			_part(head_node, Vector3(0.16, 0.10, 0.06), Vector3(-0.18, 0.06, 0.37), core)
-			_part(head_node, Vector3(0.16, 0.10, 0.06), Vector3( 0.18, 0.06, 0.37), core)
-			limbs.append(_part(visual_root, Vector3(0.36, 1.20, 0.38), Vector3(-0.36, 0.60, 0), bark, true))
-			limbs.append(_part(visual_root, Vector3(0.36, 1.20, 0.38), Vector3( 0.36, 0.60, 0), bark, true))
-			limbs.append(_part(visual_root, Vector3(0.34, 1.35, 0.34), Vector3(-0.82, 1.72, 0), bark, true))
-			limbs.append(_part(visual_root, Vector3(0.34, 1.35, 0.34), Vector3( 0.82, 1.72, 0), bark, true))
-		_: # ashstalker (hostil nocturno sólido y amenazante)
-			var basalt := Color("#262B3A"); var ember := Color("#F48C28")
-			_part(visual_root, Vector3(0.56, 0.68, 0.34), Vector3(0, 1.08, 0), basalt)
-			_part(visual_root, Vector3(0.20, 0.28, 0.06), Vector3(0, 1.10, 0.18), ember)
-			head_node = _part(visual_root, Vector3(0.42, 0.40, 0.42), Vector3(0, 1.62, 0.04), basalt)
-			_part(head_node, Vector3(0.10, 0.07, 0.05), Vector3(-0.11, 0.04, 0.21), Color("#FFD04A"))
-			_part(head_node, Vector3(0.10, 0.07, 0.05), Vector3( 0.11, 0.04, 0.21), Color("#FFD04A"))
-			limbs.append(_part(visual_root, Vector3(0.20, 0.74, 0.22), Vector3(-0.16, 0.37, 0), basalt, true))
-			limbs.append(_part(visual_root, Vector3(0.20, 0.74, 0.22), Vector3( 0.16, 0.37, 0), basalt, true))
-			limbs.append(_part(visual_root, Vector3(0.18, 0.72, 0.18), Vector3(-0.38, 1.04, 0), basalt, true))
-			limbs.append(_part(visual_root, Vector3(0.18, 0.72, 0.18), Vector3( 0.38, 1.04, 0), basalt, true))
+			_part_tex(visual_root, Vector3(1.25, 1.35, 0.85), Vector3(0.0, 1.75, 0.0), "boss_bark")
+			_part_tex(visual_root, Vector3(1.35, 0.34, 0.92), Vector3(0.0, 2.48, 0.0), "boss_moss")
+			head_node = _part_tex(visual_root, Vector3(0.74, 0.66, 0.72), Vector3(0.0, 2.86, 0.12), "boss_bark")
+			_eye(head_node, Vector3(-0.18, 0.06, 0.37), Color("#FFE055"), true)
+			_eye(head_node, Vector3(0.18, 0.06, 0.37), Color("#FFE055"), true)
+			limbs.append(_part_tex(visual_root, Vector3(0.36, 1.20, 0.38), Vector3(-0.36, 0.60, 0.0), "boss_bark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.36, 1.20, 0.38), Vector3(0.36, 0.60, 0.0), "boss_bark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.34, 1.35, 0.34), Vector3(-0.82, 1.72, 0.0), "boss_bark", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.34, 1.35, 0.34), Vector3(0.82, 1.72, 0.0), "boss_bark", true))
+		_: # ashstalker (armadura rúnica + ojos brillantes)
+			_part_tex(visual_root, Vector3(0.56, 0.70, 0.36), Vector3(0.0, 1.08, 0.0), "ash_armor")
+			head_node = _part_tex(visual_root, Vector3(0.42, 0.42, 0.42), Vector3(0.0, 1.64, 0.04), "ash_face")
+			_eye(head_node, Vector3(-0.11, 0.04, 0.22), Color("#FFB833"), true)
+			_eye(head_node, Vector3(0.11, 0.04, 0.22), Color("#FFB833"), true)
+			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.74, 0.22), Vector3(-0.16, 0.37, 0.0), "ash_armor", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.74, 0.22), Vector3(0.16, 0.37, 0.0), "ash_armor", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(-0.38, 1.04, 0.0), "ash_armor", true))
+			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(0.38, 1.04, 0.0), "ash_armor", true))
 
 func take_damage(amt: float, push_dir: Vector3) -> void:
-	hp -= amt
-	_hurt_t = 0.26
-	velocity.x = push_dir.x * 6.5
-	velocity.z = push_dir.z * 6.5
-	velocity.y = 4.6
-	GameState.play_tone(145.0, 68.0, 0.12, 0.20)
+	if state == FSM.DEAD or decorative_mode:
+		return
+	hp = maxf(0.0, hp - amt)
+	_hurt_t = 0.28
+	velocity.x = push_dir.x * 7.2
+	velocity.z = push_dir.z * 7.2
+	velocity.y = 4.8
+	GameState.play_sfx("hit")
+
+	if hp_bar_root != null and hp_bar_fill != null:
+		hp_bar_root.visible = true
+		_hp_bar_hide_t = 4.0
+		var ratio: float = clampf(hp / max_hp, 0.01, 1.0)
+		hp_bar_fill.scale.x = ratio
+
 	if not is_hostile and not is_ally:
 		state = FSM.FLEE
-		_timer = 4.5
+		_timer = 5.0
+
 	if hp <= 0.0:
-		if player_ref:
-			if mob_type in ["deer", "sheep", "bird"]:
-				player_ref.add_item(23, 2) # Suelta carne/comida
-			elif mob_type == "ashstalker":
-				player_ref.add_item(VoxelWorld.B.PRISM, 2)
-			elif mob_type == "sylvarok_boss":
-				player_ref.add_item(22, 1) # Linterna Prisma
-				player_ref.emit_signal("notify_corner", "¡Sylvarok derrotado! +Linterna Prisma")
-		queue_free()
+		state = FSM.DEAD
+		_death_t = 0.65
+		collision_layer = 0
+		_spawn_death_drops()
+
+func _spawn_death_drops() -> void:
+	if world_ref == null:
+		return
+	var pos: Vector3 = global_position + Vector3(0.0, 0.6, 0.0)
+	world_ref.spawn_block_particles(pos, Color(0.82, 0.84, 0.88), 14)
+	if mob_type == "sheep":
+		world_ref.spawn_drop(23, 2, pos, player_ref) # Carne Cruda
+		world_ref.spawn_drop(27, 2, pos + Vector3(0.3, 0.0, 0.0), player_ref) # Lana
+	elif mob_type == "deer" or mob_type == "fox":
+		world_ref.spawn_drop(23, 2, pos, player_ref) # Carne Cruda
+		world_ref.spawn_drop(28, 1, pos + Vector3(-0.3, 0.0, 0.2), player_ref) # Cuero
+	elif mob_type == "bird":
+		world_ref.spawn_drop(23, 1, pos, player_ref)
+	elif mob_type == "ashstalker":
+		world_ref.spawn_drop(VoxelWorld.B.PRISM, 2, pos, player_ref)
+	elif mob_type == "sylvarok_boss":
+		world_ref.spawn_drop(22, 1, pos, player_ref) # Linterna Prisma
+		world_ref.spawn_drop(VoxelWorld.B.PRISM, 4, pos + Vector3(0.4, 0.0, 0.0), player_ref)
+		if player_ref != null and is_instance_valid(player_ref):
+			player_ref.emit_signal("notify_corner", "¡Sylvarok derrotado! Recoge tu recompensa")
 
 func _physics_process(delta: float) -> void:
-	if player_ref == null:
-		player_ref = get_tree().get_first_node_in_group("player") as PlayerController
+	if state == FSM.DEAD:
+		_death_t -= delta
+		if visual_root != null:
+			visual_root.rotation.z = lerpf(visual_root.rotation.z, PI * 0.5, minf(1.0, delta * 9.0))
+		if _death_t <= 0.0:
+			queue_free()
 		return
 
 	_hurt_t = maxf(0.0, _hurt_t - delta)
 	_atk_cd = maxf(0.0, _atk_cd - delta)
+	_atk_anim = maxf(0.0, _atk_anim - delta)
 	_timer -= delta
+
+	if _hp_bar_hide_t > 0.0:
+		_hp_bar_hide_t -= delta
+		if _hp_bar_hide_t <= 0.0 and hp_bar_root != null:
+			hp_bar_root.visible = false
+
+	# Parpadeo de ojos natural
+	_blink_t -= delta
+	var blinking: bool = (_blink_t < 0.14)
+	if _blink_t <= 0.0:
+		_blink_t = randf_range(2.6, 5.4)
+	for en: Node3D in eye_nodes:
+		en.scale.y = 0.15 if blinking else 1.0
 
 	# Destello rojo al recibir daño
 	for i in range(body_mats.size()):
-		body_mats[i].albedo_color = Color("#F04444") if _hurt_t > 0.0 else base_colors[i]
-
-	var to_p := player_ref.global_position - global_position
-	var flat_to_p := Vector3(to_p.x, 0.0, to_p.z)
-	var dist := flat_to_p.length() + 0.0001
-	var is_night := sky_ref.is_night() if sky_ref else false
-	var light_r := player_ref.get_hand_light_range()
+		body_mats[i].albedo_color = Color("#FF4A4A") if _hurt_t > 0.0 else base_colors[i]
 
 	var wish_dir := Vector3.ZERO
-	var spd := 0.0
+	var spd: float = 0.0
 
-	if is_ally:
-		# Gato naranja compañero: sigue al jugador y alerta de hostiles
-		if dist > 3.6 and dist < 32.0:
-			state = FSM.CHASE
-			wish_dir = flat_to_p / dist
-			spd = minf(move_speed, dist * 0.9)
-		else:
-			state = FSM.IDLE
-	elif is_hostile:
-		var feared_by_light := (mob_type == "ashstalker" and light_r > 1.0 and dist < light_r * 0.8)
-		var atk_r := 3.0 if mob_type == "sylvarok_boss" else 2.1
-		if feared_by_light:
-			state = FSM.FLEE
-			wish_dir = -flat_to_p / dist
-			spd = move_speed * 1.2
-		elif dist <= atk_r and (is_night or mob_type == "sylvarok_boss" or _hurt_t > 0.0):
-			state = FSM.ATTACK
-			if _atk_cd <= 0.0:
-				_atk_cd = 1.4
-				player_ref.take_player_damage(20.0 if mob_type == "sylvarok_boss" else 12.0, flat_to_p / dist)
-		elif dist < 20.0 and (is_night or mob_type == "sylvarok_boss"):
-			state = FSM.CHASE
-			wish_dir = flat_to_p / dist
-			spd = move_speed
-		else:
-			_tick_wander()
-			if state == FSM.PATROL:
-				wish_dir = Vector3(sin(_wander_angle), 0, cos(_wander_angle))
-				spd = move_speed * 0.55
+	if decorative_mode:
+		_tick_wander()
+		if state == FSM.PATROL:
+			wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
+			spd = move_speed * 0.65
+		if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 6.5:
+			var back: Vector3 = herd_anchor - global_position
+			back.y = 0.0
+			wish_dir = back.normalized()
+			spd = move_speed * 0.7
 	else:
-		if state == FSM.FLEE:
-			wish_dir = -flat_to_p / dist
-			spd = move_speed * 1.5
-			if _timer <= 0.0:
-				state = FSM.IDLE; _timer = 2.5
+		if player_ref == null or not is_instance_valid(player_ref):
+			player_ref = get_tree().get_first_node_in_group("player") as PlayerController
+			if player_ref == null:
+				return
+
+		var to_p: Vector3 = player_ref.global_position - global_position
+		var flat_to_p := Vector3(to_p.x, 0.0, to_p.z)
+		var dist: float = flat_to_p.length() + 0.0001
+		var is_night: bool = sky_ref.is_night() if sky_ref != null else false
+		var light_r: float = player_ref.get_hand_light_range()
+
+		if is_ally:
+			if dist > 3.4 and dist < 32.0:
+				state = FSM.CHASE
+				wish_dir = flat_to_p / dist
+				spd = minf(move_speed, dist * 0.95)
+			else:
+				state = FSM.IDLE
+		elif is_hostile and not GameState.creative_mode:
+			var feared_by_light: bool = (mob_type == "ashstalker" and light_r > 1.0 and dist < light_r * 0.75)
+			var atk_r: float = 3.0 if mob_type == "sylvarok_boss" else 2.2
+			if feared_by_light:
+				state = FSM.FLEE
+				wish_dir = -flat_to_p / dist
+				spd = move_speed * 1.15
+			elif dist <= atk_r and (is_night or mob_type == "sylvarok_boss" or _hurt_t > 0.0):
+				state = FSM.ATTACK
+				if _atk_cd <= 0.0:
+					_atk_cd = 1.35
+					_atk_anim = 0.35
+					player_ref.take_player_damage(18.0 if mob_type == "sylvarok_boss" else 11.0, flat_to_p / dist)
+			elif dist < 22.0 and (is_night or mob_type == "sylvarok_boss" or _hurt_t > 0.0):
+				state = FSM.CHASE
+				wish_dir = flat_to_p / dist
+				spd = move_speed
+			else:
+				_tick_wander()
+				if state == FSM.PATROL:
+					wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
+					spd = move_speed * 0.55
 		else:
-			_tick_wander()
-			if state == FSM.PATROL:
-				wish_dir = Vector3(sin(_wander_angle), 0, cos(_wander_angle))
-				spd = move_speed * 0.72
+			if state == FSM.FLEE:
+				wish_dir = -flat_to_p / dist
+				spd = move_speed * 1.55
+				if _timer <= 0.0:
+					state = FSM.IDLE
+					_timer = 2.5
+			else:
+				_tick_wander()
+				if state == FSM.PATROL:
+					wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
+					spd = move_speed * 0.72
+					# Mantenerse cerca del grupo / manada
+					if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 12.0:
+						var to_herd: Vector3 = herd_anchor - global_position
+						to_herd.y = 0.0
+						wish_dir = (wish_dir + to_herd.normalized()).normalized()
 
-	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
+	if decorative_mode:
+		global_position.x += wish_dir.x * spd * delta
+		global_position.z += wish_dir.z * spd * delta
+		if world_ref != null:
+			global_position.y = lerpf(global_position.y, world_ref.get_ground_y(global_position.x, global_position.z), minf(1.0, delta * 10.0))
+	else:
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, 9.0 * delta))
+		velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, 9.0 * delta))
+		move_and_slide()
+		if is_on_floor() and is_on_wall() and wish_dir.length() > 0.2:
+			velocity.y = 7.4
+			_wander_angle += 1.2
 
-	velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, 9.0 * delta))
-	velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, 9.0 * delta))
-	move_and_slide()
-
-	# Subir escalones de 1 bloque y rodear troncos (prohibido atravesar árboles o flotar)
-	if is_on_floor() and is_on_wall() and wish_dir.length() > 0.2:
-		velocity.y = 7.4
-		_wander_angle += 1.2
-
-	# Animación procedural de extremidades y cabeza
-	var hspd := Vector2(velocity.x, velocity.z).length()
-	if hspd > 0.25:
+	var hspd: float = (wish_dir * spd).length() if decorative_mode else Vector2(velocity.x, velocity.z).length()
+	if hspd > 0.20:
 		_walk_phase += delta * hspd * 3.1
-		var target_yaw := atan2(velocity.x, velocity.z)
+		var target_yaw: float = atan2(wish_dir.x if decorative_mode else velocity.x, wish_dir.z if decorative_mode else velocity.z)
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(1.0, delta * 7.0))
 
-	var swing := sin(_walk_phase) * 0.58 if hspd > 0.25 else 0.0
+	var swing: float = sin(_walk_phase) * 0.58 if hspd > 0.20 else 0.0
 	for i in range(limbs.size()):
-		var sign_f := 1.0 if (i % 2 == 0) else -1.0
-		limbs[i].rotation.x = swing * sign_f
-	if head_node:
-		head_node.rotation.x = 0.26 if (state == FSM.IDLE and not is_hostile) else 0.0
+		var sign_f: float = 1.0 if (i % 2 == 0) else -1.0
+		var atk_boost: float = -sin(_atk_anim * PI * 2.8) * 1.1 if (_atk_anim > 0.0 and i >= 2) else 0.0
+		limbs[i].rotation.x = swing * sign_f + atk_boost
+
+	if tail_node != null:
+		tail_node.rotation.y = sin(_walk_phase * 1.4 + float(get_instance_id() % 10)) * 0.35
+
+	if head_node != null:
+		var target_pitch: float = 0.34 if (state == FSM.IDLE and not is_hostile) else 0.0
+		head_node.rotation.x = lerpf(head_node.rotation.x, target_pitch, minf(1.0, delta * 5.0))
+		head_node.rotation.y = sin(_timer * 1.2) * 0.22 if state == FSM.IDLE else 0.0
 
 func _tick_wander() -> void:
 	if _timer <= 0.0:

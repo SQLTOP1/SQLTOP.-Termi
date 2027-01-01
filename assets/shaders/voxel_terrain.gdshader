@@ -14,10 +14,9 @@ void fragment() {
 	if (tex.a < 0.45) {
 		discard;
 	}
-	// Variación sutil orgánica por posición mundial para romper repetición visual
 	float micro = sin(floor(world_pos.x) * 12.9898 + floor(world_pos.z) * 78.233) * 43758.5453;
-	float tone = 0.96 + fract(micro) * 0.08;
+	float tone = 0.94 + fract(micro) * 0.08;
 	ALBEDO = tex.rgb * COLOR.rgb * tone;
-	ROUGHNESS = 0.88;
-	SPECULAR = 0.12;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.08;
 }
