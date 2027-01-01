@@ -1,34 +1,61 @@
 extends Node3D
 class_name VoxelWorld
 
+signal village_discovered(center: Vector3)
+
 const CS := 16
 const CH := 32
 const WATER_LEVEL := 7
-const ATLAS_TILES := 16.0
+const ATLAS_TILES := 32.0
 const FOLIAGE_TILES := 8.0
+const VILLAGE_REGION := 180
 
 enum B {
 	AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, LOG = 4, PLANKS = 5,
-	LEAVES = 6, SAND = 7, PRISM = 8, BRICK = 9, SNOW = 10, CAMPFIRE = 11
+	LEAVES = 6, SAND = 7, PRISM = 8, BRICK = 9, SNOW = 10, CAMPFIRE = 11,
+	ORE_C = 12, ORE_FE = 13, ORE_CU = 14, ORE_SN = 15, ORE_AU = 16,
+	ORE_AG = 17, ORE_SI = 18, ORE_S = 19, ORE_AL = 20, ORE_TI = 21, ORE_LI = 22,
+	CRAFT_TABLE = 23, FURNACE = 24, CHEST = 25, BED = 26, LANTERN_BLK = 27,
+	CHAIR = 28, TABLE = 29, PATH = 30, GLASS = 31
 }
 
 enum Shape {
 	FULL = 0, V_NORTH = 1, V_SOUTH = 2, V_WEST = 3, V_EAST = 4, DUAL_NS = 5, DUAL_WE = 6
 }
 
-# Tile indices in 512x32 terrain_atlas.png: top, side, bot, hardness
+# Tile indices in 1024x32 terrain_atlas.png
 const BLOCK_INFO := {
-	1:  { "name": "Césped", "top": 0, "side": 1, "bot": 2, "hard": 0.45, "color": Color("#5A8E44") },
-	2:  { "name": "Tierra", "top": 2, "side": 2, "bot": 2, "hard": 0.42, "color": Color("#785438") },
-	3:  { "name": "Piedra", "top": 3, "side": 3, "bot": 3, "hard": 1.05, "color": Color("#747B85") },
-	4:  { "name": "Tronco", "top": 10, "side": 4, "bot": 10, "hard": 0.78, "color": Color("#6C4A30") },
-	5:  { "name": "Tablones", "top": 5, "side": 5, "bot": 5, "hard": 0.65, "color": Color("#AA7A4B") },
-	6:  { "name": "Hojas", "top": 6, "side": 6, "bot": 6, "hard": 0.26, "color": Color("#447A38") },
-	7:  { "name": "Arena", "top": 7, "side": 7, "bot": 7, "hard": 0.36, "color": Color("#CCBA8A") },
-	8:  { "name": "Cristal Prisma", "top": 8, "side": 8, "bot": 8, "hard": 1.25, "color": Color("#34CFC6") },
-	9:  { "name": "Ladrillo", "top": 9, "side": 9, "bot": 9, "hard": 0.95, "color": Color("#7E8694") },
-	10: { "name": "Nieve", "top": 11, "side": 11, "bot": 11, "hard": 0.34, "color": Color("#DCE8F2") },
-	11: { "name": "Fogata", "top": 12, "side": 12, "bot": 4, "hard": 0.55, "color": Color("#F2882A") }
+	1:  { "top": 0,  "side": 1,  "bot": 2,  "hard": 0.45 },
+	2:  { "top": 2,  "side": 2,  "bot": 2,  "hard": 0.42 },
+	3:  { "top": 3,  "side": 3,  "bot": 3,  "hard": 1.05 },
+	4:  { "top": 10, "side": 4,  "bot": 10, "hard": 0.78 },
+	5:  { "top": 5,  "side": 5,  "bot": 5,  "hard": 0.65 },
+	6:  { "top": 6,  "side": 6,  "bot": 6,  "hard": 0.25 },
+	7:  { "top": 7,  "side": 7,  "bot": 7,  "hard": 0.36 },
+	8:  { "top": 8,  "side": 8,  "bot": 8,  "hard": 1.45 },
+	9:  { "top": 9,  "side": 9,  "bot": 9,  "hard": 0.95 },
+	10: { "top": 11, "side": 11, "bot": 11, "hard": 0.34 },
+	11: { "top": 12, "side": 12, "bot": 4,  "hard": 0.55 },
+	12: { "top": 13, "side": 13, "bot": 13, "hard": 1.05 },
+	13: { "top": 14, "side": 14, "bot": 14, "hard": 1.35 },
+	14: { "top": 15, "side": 15, "bot": 15, "hard": 1.25 },
+	15: { "top": 16, "side": 16, "bot": 16, "hard": 1.25 },
+	16: { "top": 17, "side": 17, "bot": 17, "hard": 1.50 },
+	17: { "top": 18, "side": 18, "bot": 18, "hard": 1.40 },
+	18: { "top": 19, "side": 19, "bot": 19, "hard": 1.20 },
+	19: { "top": 20, "side": 20, "bot": 20, "hard": 1.10 },
+	20: { "top": 21, "side": 21, "bot": 21, "hard": 1.35 },
+	21: { "top": 22, "side": 22, "bot": 22, "hard": 1.90 },
+	22: { "top": 23, "side": 23, "bot": 23, "hard": 1.50 },
+	23: { "top": 24, "side": 5,  "bot": 5,  "hard": 0.70 },
+	24: { "top": 9,  "side": 25, "bot": 9,  "hard": 1.15 },
+	25: { "top": 26, "side": 26, "bot": 5,  "hard": 0.75 },
+	26: { "top": 27, "side": 27, "bot": 5,  "hard": 0.55 },
+	27: { "top": 28, "side": 28, "bot": 28, "hard": 0.50 },
+	28: { "top": 29, "side": 29, "bot": 29, "hard": 0.55 },
+	29: { "top": 29, "side": 29, "bot": 29, "hard": 0.55 },
+	30: { "top": 30, "side": 30, "bot": 2,  "hard": 0.70 },
+	31: { "top": 31, "side": 31, "bot": 31, "hard": 0.50 }
 }
 
 var noise_height := FastNoiseLite.new()
@@ -37,7 +64,10 @@ var noise_cave := FastNoiseLite.new()
 
 var chunks: Dictionary = {} # Vector2i -> Dictionary
 var world_edits: Dictionary = {} # "x,y,z" -> int
-var campfire_nodes: Dictionary = {} # "x,y,z" -> Node3D
+var chest_storage: Dictionary = {} # "x,y,z" -> Array[Dictionary]
+var light_fx_nodes: Dictionary = {} # "x,y,z" -> Node3D
+var discovered_villages: Array[Vector2] = []
+var _spawned_village_keys: Dictionary = {}
 
 var terrain_mat: Material
 var water_mat: Material
@@ -48,6 +78,7 @@ var enable_collision: bool = true
 var view_radius_override: int = -1
 var max_chunks_per_frame: int = 1
 var built_chunk_count: int = 0
+var _village_check_t: float = 0.0
 
 static func pack_v(a: int, b: int = 0, s: int = 0) -> int:
 	return (a & 0xFF) | ((b & 0xFF) << 8) | ((s & 0xF) << 16)
@@ -97,33 +128,24 @@ func _ready() -> void:
 		wfb.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		water_mat = wfb
 
+	# Follaje 100% libre de caras negras en Android GLES3: StandardMaterial3D con ALPHA_SCISSOR (0.5) + CULL_DISABLED + normales UP
 	var f_tex_res: Resource = load("res://assets/textures/foliage_atlas.png")
-	var f_shader_res: Resource = load("res://assets/shaders/foliage_wind.gdshader")
-	if f_shader_res is Shader and f_tex_res is Texture2D:
-		var fm := ShaderMaterial.new()
-		fm.shader = f_shader_res as Shader
-		fm.set_shader_parameter("foliage_tex", f_tex_res as Texture2D)
-		foliage_mat = fm
-	else:
-		var ffb := StandardMaterial3D.new()
-		if f_tex_res is Texture2D:
-			ffb.albedo_texture = f_tex_res as Texture2D
-		ffb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		ffb.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		ffb.alpha_scissor_threshold = 0.45
-		ffb.cull_mode = BaseMaterial3D.CULL_DISABLED
-		foliage_mat = ffb
+	var fmat := StandardMaterial3D.new()
+	if f_tex_res is Texture2D:
+		fmat.albedo_texture = f_tex_res as Texture2D
+	fmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	fmat.alpha_scissor_threshold = 0.5
+	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	fmat.vertex_color_use_as_albedo = true
+	fmat.roughness = 0.92
+	foliage_mat = fmat
 
 func _make_fallback_atlas() -> Texture2D:
-	var img := Image.create(16, 1, false, Image.FORMAT_RGBA8)
-	var cols: Array[Color] = [
-		Color("#5A8E44"), Color("#5A8E44"), Color("#785438"), Color("#747B85"),
-		Color("#6C4A30"), Color("#AA7A4B"), Color("#447A38"), Color("#CCBA8A"),
-		Color("#34CFC6"), Color("#7E8694"), Color("#8A5A3A"), Color("#DCE8F2"),
-		Color("#F2882A"), Color("#747B85"), Color("#747B85"), Color("#747B85")
-	]
-	for i in range(16):
-		img.set_pixel(i, 0, cols[i])
+	var img := Image.create(32, 1, false, Image.FORMAT_RGBA8)
+	for i in range(32):
+		img.set_pixel(i, 0, Color("#689452") if i < 2 else Color("#787E8A"))
 	return ImageTexture.create_from_image(img)
 
 func preload_around(world_pos: Vector3, radius: int = 1) -> void:
@@ -138,13 +160,14 @@ func preload_around(world_pos: Vector3, radius: int = 1) -> void:
 		if chunks[c]["dirty"]:
 			_rebuild_chunk(c)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if focus_target == null or not is_instance_valid(focus_target):
 		return
-	var pc := Vector2i(floori(focus_target.global_position.x / float(CS)), floori(focus_target.global_position.z / float(CS)))
+	var fpos: Vector3 = focus_target.global_position
+	var pc := Vector2i(floori(fpos.x / float(CS)), floori(fpos.z / float(CS)))
 	var rad: int = view_radius_override if view_radius_override >= 0 else GameState.view_distance_chunks
 
-	# Cola priorizada por distancia al jugador: máximo 1 chunk por frame (cero tirones en Android)
+	# Cola priorizada por distancia: máximo 1 chunk por frame
 	var best_dirty := Vector2i(99999, 99999)
 	var best_dirty_d: int = 999999
 	var best_new := Vector2i(99999, 99999)
@@ -173,7 +196,12 @@ func _process(_delta: float) -> void:
 		_generate_chunk(best_new)
 		work += 1
 
-	# Liberar chunks muy lejanos para mantener memoria baja en Android
+	# Detectar descubrimiento de aldea rara cercana
+	_village_check_t += delta
+	if _village_check_t >= 1.2:
+		_village_check_t = 0.0
+		_check_nearby_village(fpos)
+
 	var to_remove: Array[Vector2i] = []
 	for c_key in chunks.keys():
 		var c: Vector2i = c_key
@@ -198,6 +226,52 @@ func _hash2(x: int, z: int) -> float:
 	n = ((n ^ (n >> 13)) * 1274126177) & 0x7FFFFFFF
 	return float((n ^ (n >> 16)) & 0xFFFF) / 65535.0
 
+# Aldeas procedurales RARAS: mínimo a 125 bloques del spawn, máx 1 por región de 180x180
+func get_village_center_for_region(rx: int, rz: int) -> Dictionary:
+	var roll: float = _hash2(rx * 97 + 13, rz * 131 + 29)
+	if roll > 0.32:
+		return {}
+	var vx: int = rx * VILLAGE_REGION + 35 + int(_hash2(rx * 17, rz * 31) * float(VILLAGE_REGION - 70))
+	var vz: int = rz * VILLAGE_REGION + 35 + int(_hash2(rx * 43, rz * 59) * float(VILLAGE_REGION - 70))
+	# Nunca cerca del punto de aparición inicial (mínimo 125 bloques)
+	var dist_spawn: float = Vector2(float(vx - 8), float(vz - 8)).length()
+	if dist_spawn < 125.0:
+		return {}
+	var vh: int = terrain_height(vx, vz)
+	if vh <= WATER_LEVEL + 1:
+		return {}
+	return { "x": vx, "z": vz, "y": vh, "key": "%d,%d" % [rx, rz] }
+
+func _check_nearby_village(pos: Vector3) -> void:
+	var rx: int = floori(pos.x / float(VILLAGE_REGION))
+	var rz: int = floori(pos.z / float(VILLAGE_REGION))
+	for ox in range(-1, 2):
+		for oz in range(-1, 2):
+			var info: Dictionary = get_village_center_for_region(rx + ox, rz + oz)
+			if info.is_empty():
+				continue
+			var vc2 := Vector2(float(int(info["x"])), float(int(info["z"])))
+			if Vector2(pos.x, pos.z).distance_to(vc2) < 42.0:
+				var k: String = str(info["key"])
+				if not _spawned_village_keys.has(k):
+					_spawned_village_keys[k] = true
+					discovered_villages.append(vc2)
+					emit_signal("village_discovered", Vector3(vc2.x, float(int(info["y"])), vc2.y))
+
+func _pick_underground_ore(wx: int, y: int, wz: int) -> int:
+	var r: float = _hash2(wx * 7 + y * 19, wz * 11 - y * 23)
+	if r < 0.86:
+		return B.STONE
+	if y <= 5 and r > 0.985:
+		return B.PRISM
+	for sym in ElementsDB.ELEMENTS.keys():
+		var e: Dictionary = ElementsDB.ELEMENTS[sym]
+		if y >= int(e["min_y"]) and y <= int(e["max_y"]):
+			var r2: float = _hash2(wx * 13 + int(e["z"]) * 31, wz * 17 + y * 7)
+			if r2 > float(e["rarity"]):
+				return int(e["ore_block"])
+	return B.STONE
+
 func _generate_chunk(coord: Vector2i) -> void:
 	var data := PackedInt32Array()
 	data.resize(CS * CH * CS)
@@ -205,25 +279,38 @@ func _generate_chunk(coord: Vector2i) -> void:
 	var oz: int = coord.y * CS
 	var plants: Array = [] # [Vector3, int tile_idx, float height]
 
+	# Verificar si este chunk forma parte de una aldea rara
+	var rx: int = floori(float(ox + 8) / float(VILLAGE_REGION))
+	var rz: int = floori(float(oz + 8) / float(VILLAGE_REGION))
+	var v_info: Dictionary = get_village_center_for_region(rx, rz)
+	var has_village: bool = false
+	var vx: int = 0; var vz: int = 0; var vy: int = 10
+	if not v_info.is_empty():
+		vx = int(v_info["x"]); vz = int(v_info["z"]); vy = int(v_info["y"])
+		if abs(ox + 8 - vx) <= 28 and abs(oz + 8 - vz) <= 28:
+			has_village = true
+
 	for x in range(CS):
 		for z in range(CS):
 			var wx: int = ox + x
 			var wz: int = oz + z
 			var h: int = terrain_height(wx, wz)
+			if has_village and abs(wx - vx) <= 18 and abs(wz - vz) <= 18:
+				h = vy
+
 			for y in range(h):
-				if y > 1 and y < h - 3 and noise_cave.get_noise_3d(float(wx), float(y) * 1.3, float(wz)) > 0.44:
+				if not has_village and y > 1 and y < h - 3 and noise_cave.get_noise_3d(float(wx), float(y) * 1.3, float(wz)) > 0.44:
 					continue
 				var id: int = B.STONE
 				if y == h - 1:
 					id = B.SAND if h <= WATER_LEVEL + 1 else B.GRASS
 				elif y >= h - 3:
 					id = B.SAND if h <= WATER_LEVEL + 1 else B.DIRT
-				elif y <= 5 and _hash2(wx * 3 + y, wz * 5 - y) > 0.94:
-					id = B.PRISM
+				else:
+					id = _pick_underground_ore(wx, y, wz)
 				data[_idx(x, y, z)] = pack_v(id, 0, Shape.FULL)
 
-			# Vegetación pixel-art 16x16 (hierba, flores, setas luminosas, cristales) y 3 estilos de árboles
-			if h > WATER_LEVEL + 1 and x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3:
+			if not has_village and h > WATER_LEVEL + 1 and x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3:
 				var rnd: float = _hash2(wx * 13, wz * 17)
 				if rnd > 0.985 and h + 8 < CH:
 					_stamp_tree(data, x, h, z, int(rnd * 1000.0) % 3)
@@ -231,29 +318,31 @@ func _generate_chunk(coord: Vector2i) -> void:
 					var tile_i: int = 0
 					var ph: float = 0.72
 					if rnd > 0.935:
-						tile_i = 4; ph = 0.62 # Cristal prisma pequeño
+						tile_i = 4; ph = 0.62
 					elif rnd > 0.920:
-						tile_i = 3; ph = 0.52 # Seta luminosa cian
+						tile_i = 3; ph = 0.52
 					elif rnd > 0.905:
-						tile_i = 2; ph = 0.58 # Flor carmesí
+						tile_i = 2; ph = 0.58
 					elif rnd > 0.890:
-						tile_i = 1; ph = 0.64 # Flor dorada
+						tile_i = 1; ph = 0.64
 					plants.append([Vector3(float(wx) + 0.5, float(h), float(wz) + 0.5), tile_i, ph])
 
-	# Aplicar ediciones guardadas en este chunk
+	if has_village:
+		_stamp_village_into_chunk(data, ox, oz, vx, vy, vz)
+
+	# Aplicar ediciones guardadas
 	for key_raw in world_edits.keys():
 		var key: String = str(key_raw)
 		var p: PackedStringArray = key.split(",")
 		if p.size() < 3:
 			continue
-		var ex: int = int(p[0])
-		var ey: int = int(p[1])
-		var ez: int = int(p[2])
+		var ex: int = int(p[0]); var ey: int = int(p[1]); var ez: int = int(p[2])
 		if ex >= ox and ex < ox + CS and ez >= oz and ez < oz + CS and ey >= 0 and ey < CH:
 			var packed_val: int = int(world_edits[key_raw])
 			data[_idx(ex - ox, ey, ez - oz)] = packed_val
-			if un_a(packed_val) == B.CAMPFIRE:
-				place_campfire_fx(Vector3i(ex, ey, ez))
+			var bid: int = un_a(packed_val)
+			if bid == B.CAMPFIRE or bid == B.FURNACE or bid == B.LANTERN_BLK:
+				place_light_fx(Vector3i(ex, ey, ez), bid)
 
 	var root := Node3D.new()
 	add_child(root)
@@ -287,6 +376,54 @@ func _generate_chunk(coord: Vector2i) -> void:
 		var nb: Vector2i = coord + off
 		if chunks.has(nb):
 			chunks[nb]["dirty"] = true
+
+func _set_in_chunk(data: PackedInt32Array, ox: int, oz: int, wx: int, wy: int, wz: int, bid: int) -> void:
+	if wx >= ox and wx < ox + CS and wz >= oz and wz < oz + CS and wy >= 0 and wy < CH:
+		data[_idx(wx - ox, wy, wz - oz)] = pack_v(bid, 0, Shape.FULL)
+		if bid == B.CAMPFIRE or bid == B.FURNACE or bid == B.LANTERN_BLK:
+			place_light_fx(Vector3i(wx, wy, wz), bid)
+
+func _stamp_village_into_chunk(data: PackedInt32Array, ox: int, oz: int, vx: int, vy: int, vz: int) -> void:
+	# Plaza central + caminos en cruz
+	for d in range(-14, 15):
+		for w in range(-1, 2):
+			_set_in_chunk(data, ox, oz, vx + d, vy - 1, vz + w, B.PATH)
+			_set_in_chunk(data, ox, oz, vx + w, vy - 1, vz + d, B.PATH)
+	# Fogata y Horno comunitarios en la plaza
+	_set_in_chunk(data, ox, oz, vx, vy, vz, B.CAMPFIRE)
+	_set_in_chunk(data, ox, oz, vx + 2, vy, vz, B.FURNACE)
+	_set_in_chunk(data, ox, oz, vx - 2, vy, vz, B.CRAFT_TABLE)
+	# Faroles en la plaza
+	for lp in [Vector2i(-4, -4), Vector2i(4, -4), Vector2i(-4, 4), Vector2i(4, 4)]:
+		var lx: int = vx + lp.x
+		var lz: int = vz + lp.y
+		_set_in_chunk(data, ox, oz, lx, vy, lz, B.LOG)
+		_set_in_chunk(data, ox, oz, lx, vy + 1, lz, B.LOG)
+		_set_in_chunk(data, ox, oz, lx, vy + 2, lz, B.LANTERN_BLK)
+
+	# 4 casas de madera/piedra alrededor de la plaza
+	var houses: Array = [
+		Vector2i(vx - 11, vz - 11),
+		Vector2i(vx + 6,  vz - 11),
+		Vector2i(vx - 11, vz + 6),
+		Vector2i(vx + 6,  vz + 6)
+	]
+	for h_raw in houses:
+		var hc: Vector2i = h_raw
+		for hx in range(5):
+			for hz in range(5):
+				_set_in_chunk(data, ox, oz, hc.x + hx, vy - 1, hc.y + hz, B.BRICK)
+				for hy in range(4):
+					var is_wall: bool = (hx == 0 or hx == 4 or hz == 0 or hz == 4)
+					var is_door: bool = (hx == 2 and (hz == 0 or hz == 4) and hy < 2)
+					if hy == 3:
+						_set_in_chunk(data, ox, oz, hc.x + hx, vy + hy, hc.y + hz, B.LOG if (hx == 0 or hx == 4) else B.PLANKS)
+					elif is_wall and not is_door:
+						var mat_b: int = B.BRICK if hy == 0 else (B.GLASS if (hy == 1 and (hx == 2 or hz == 2)) else B.PLANKS)
+						_set_in_chunk(data, ox, oz, hc.x + hx, vy + hy, hc.y + hz, mat_b)
+		# Muebles interiores (cama + cofre)
+		_set_in_chunk(data, ox, oz, hc.x + 1, vy, hc.y + 1, B.BED)
+		_set_in_chunk(data, ox, oz, hc.x + 3, vy, hc.y + 1, B.CHEST)
 
 func _stamp_tree(data: PackedInt32Array, x: int, h: int, z: int, style: int) -> void:
 	var trunk_h: int = 4 + style
@@ -325,10 +462,10 @@ func set_voxel(pos: Vector3i, packed: int, save_edit: bool = true) -> void:
 		return
 	var prev_id: int = un_a(chunks[c]["data"][_idx(posmod(pos.x, CS), pos.y, posmod(pos.z, CS))])
 	var new_id: int = un_a(packed)
-	if prev_id == B.CAMPFIRE and new_id != B.CAMPFIRE:
-		remove_campfire_fx(pos)
-	elif new_id == B.CAMPFIRE:
-		place_campfire_fx(pos)
+	if (prev_id == B.CAMPFIRE or prev_id == B.FURNACE or prev_id == B.LANTERN_BLK) and new_id != prev_id:
+		remove_light_fx(pos)
+	if new_id == B.CAMPFIRE or new_id == B.FURNACE or new_id == B.LANTERN_BLK:
+		place_light_fx(pos, new_id)
 
 	var lx: int = posmod(pos.x, CS)
 	var lz: int = posmod(pos.z, CS)
@@ -336,69 +473,78 @@ func set_voxel(pos: Vector3i, packed: int, save_edit: bool = true) -> void:
 	chunks[c]["dirty"] = true
 	if save_edit:
 		world_edits["%d,%d,%d" % [pos.x, pos.y, pos.z]] = packed
-	if lx == 0 and chunks.has(c + Vector2i(-1, 0)):
-		chunks[c + Vector2i(-1, 0)]["dirty"] = true
-	if lx == CS - 1 and chunks.has(c + Vector2i(1, 0)):
-		chunks[c + Vector2i(1, 0)]["dirty"] = true
-	if lz == 0 and chunks.has(c + Vector2i(0, -1)):
-		chunks[c + Vector2i(0, -1)]["dirty"] = true
-	if lz == CS - 1 and chunks.has(c + Vector2i(0, 1)):
-		chunks[c + Vector2i(0, 1)]["dirty"] = true
+	if lx == 0 and chunks.has(c + Vector2i(-1, 0)): chunks[c + Vector2i(-1, 0)]["dirty"] = true
+	if lx == CS - 1 and chunks.has(c + Vector2i(1, 0)): chunks[c + Vector2i(1, 0)]["dirty"] = true
+	if lz == 0 and chunks.has(c + Vector2i(0, -1)): chunks[c + Vector2i(0, -1)]["dirty"] = true
+	if lz == CS - 1 and chunks.has(c + Vector2i(0, 1)): chunks[c + Vector2i(0, 1)]["dirty"] = true
 
 func place_campfire_fx(cell: Vector3i) -> void:
-	var key: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
-	if campfire_nodes.has(key):
-		return
-	var cf := Node3D.new()
-	cf.position = Vector3(float(cell.x) + 0.5, float(cell.y) + 0.35, float(cell.z) + 0.5)
-	add_child(cf)
+	place_light_fx(cell, B.CAMPFIRE)
 
-	var flame := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(0.32, 0.42, 0.32)
-	flame.mesh = fm
-	flame.position = Vector3(0.0, 0.25, 0.0)
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color("#FFAE38")
-	flame.material_override = fmat
-	cf.add_child(flame)
+func place_light_fx(cell: Vector3i, bid: int) -> void:
+	var key: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
+	if light_fx_nodes.has(key):
+		return
+	var fx := Node3D.new()
+	fx.position = Vector3(float(cell.x) + 0.5, float(cell.y) + 0.45, float(cell.z) + 0.5)
+	add_child(fx)
 
 	var light := OmniLight3D.new()
-	light.position = Vector3(0.0, 0.65, 0.0)
-	light.light_color = Color("#FF9B38")
-	light.light_energy = 2.4
-	light.omni_range = 11.0
+	light.position = Vector3(0.0, 0.4, 0.0)
+	light.light_color = Color("#FFAA44") if bid != B.LANTERN_BLK else Color("#FFE288")
+	light.light_energy = 2.2 if bid == B.CAMPFIRE else 1.7
+	light.omni_range = 10.5
 	light.shadow_enabled = false
-	cf.add_child(light)
+	fx.add_child(light)
 
-	var smoke := CPUParticles3D.new()
-	smoke.position = Vector3(0.0, 0.45, 0.0)
-	smoke.amount = 10
-	smoke.lifetime = 1.6
-	smoke.direction = Vector3(0.0, 1.0, 0.0)
-	smoke.spread = 18.0
-	smoke.initial_velocity_min = 0.7
-	smoke.initial_velocity_max = 1.3
-	smoke.gravity = Vector3(0.0, 0.35, 0.0)
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.14, 0.14, 0.14)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.75, 0.74, 0.78, 0.65)
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.material = smat
-	smoke.mesh = sm
-	cf.add_child(smoke)
+	if bid == B.CAMPFIRE:
+		var flame := MeshInstance3D.new()
+		var fm := BoxMesh.new()
+		fm.size = Vector3(0.32, 0.40, 0.32)
+		flame.mesh = fm
+		flame.position = Vector3(0.0, 0.15, 0.0)
+		var fmat := StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.albedo_color = Color("#FFAE38")
+		flame.material_override = fmat
+		fx.add_child(flame)
 
-	campfire_nodes[key] = cf
+		var smoke := CPUParticles3D.new()
+		smoke.position = Vector3(0.0, 0.35, 0.0)
+		smoke.amount = 8
+		smoke.lifetime = 1.5
+		smoke.direction = Vector3(0.0, 1.0, 0.0)
+		smoke.spread = 16.0
+		smoke.initial_velocity_min = 0.7
+		smoke.initial_velocity_max = 1.2
+		smoke.gravity = Vector3(0.0, 0.35, 0.0)
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.13, 0.13, 0.13)
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.75, 0.74, 0.78, 0.62)
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.material = smat
+		smoke.mesh = sm
+		fx.add_child(smoke)
 
-func remove_campfire_fx(cell: Vector3i) -> void:
+	light_fx_nodes[key] = fx
+
+func remove_light_fx(cell: Vector3i) -> void:
 	var key: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
-	if campfire_nodes.has(key):
-		var n: Node3D = campfire_nodes[key]
+	if light_fx_nodes.has(key):
+		var n: Node3D = light_fx_nodes[key]
 		if is_instance_valid(n):
 			n.queue_free()
-		campfire_nodes.erase(key)
+		light_fx_nodes.erase(key)
+
+func get_chest_items(cell: Vector3i) -> Array:
+	var key: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
+	if not chest_storage.has(key):
+		var slots: Array = []
+		for i in range(12):
+			slots.append({ "id": 0, "count": 0 })
+		chest_storage[key] = slots
+	return chest_storage[key] as Array
 
 func spawn_drop(item_id: int, qty: int, world_pos: Vector3, player_ref: PlayerController = null) -> void:
 	var drop := ItemDrop.new()
@@ -427,8 +573,7 @@ func spawn_block_particles(pos: Vector3, col: Color, amt: int = 10) -> void:
 	p.emitting = true
 	get_tree().create_timer(0.75).timeout.connect(p.queue_free)
 
-# Tala realista (Timber): al romper el tronco base, cae el árbol entero en cascada
-func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController) -> void:
+func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController, speed_mult: float = 1.0) -> void:
 	var logs: Array[Vector3i] = []
 	var queue: Array[Vector3i] = [base_cell + Vector3i(0, 1, 0)]
 	var visited: Dictionary = {}
@@ -447,11 +592,11 @@ func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController) -> void
 						var nxt := cur + Vector3i(dx, dy, dz)
 						if not visited.has(nxt) and nxt.y >= base_cell.y:
 							queue.append(nxt)
-
 	if logs.is_empty():
 		return
 
 	GameState.play_sfx("timber")
+	var step_d: float = maxf(0.02, 0.055 / speed_mult)
 	var leaves_to_clear: Dictionary = {}
 	for i in range(logs.size()):
 		var lc: Vector3i = logs[i]
@@ -461,8 +606,7 @@ func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController) -> void
 					var lpos := lc + Vector3i(lx, ly, lz)
 					if un_a(get_voxel(lpos)) == B.LEAVES:
 						leaves_to_clear[lpos] = true
-
-		var delay: float = float(i + 1) * 0.055
+		var delay: float = float(i + 1) * step_d
 		var drop_cell: Vector3i = lc
 		get_tree().create_timer(delay).timeout.connect(func() -> void:
 			if un_a(get_voxel(drop_cell)) == B.LOG:
@@ -472,7 +616,7 @@ func chop_tree_timber(base_cell: Vector3i, player_ref: PlayerController) -> void
 				spawn_drop(B.LOG, 1, wp, player_ref)
 		)
 
-	var leaf_delay: float = float(logs.size() + 1) * 0.055
+	var leaf_delay: float = float(logs.size() + 1) * step_d
 	var leaf_cells: Array[Vector3i] = []
 	for k in leaves_to_clear.keys():
 		leaf_cells.append(k as Vector3i)
@@ -495,17 +639,34 @@ func get_ground_y(wx: float, wz: float) -> float:
 			return float(y + 1)
 	return float(terrain_height(ix, iz))
 
+func get_top_block_color(wx: int, wz: int) -> Color:
+	var c := Vector2i(floori(float(wx) / float(CS)), floori(float(wz) / float(CS)))
+	if not chunks.has(c):
+		var h: int = terrain_height(wx, wz)
+		if h <= WATER_LEVEL: return Color("#2A7EA0")
+		if h == WATER_LEVEL + 1: return Color("#CCBA8A")
+		return Color("#5A8E44")
+	var lx: int = posmod(wx, CS)
+	var lz: int = posmod(wz, CS)
+	var data: PackedInt32Array = chunks[c]["data"]
+	for y in range(CH - 2, 0, -1):
+		var bid: int = un_a(data[_idx(lx, y, lz)])
+		if bid != B.AIR:
+			if y < WATER_LEVEL: return Color("#2A7EA0")
+			if bid == B.LEAVES or bid == B.LOG: return Color("#2E6428")
+			if bid == B.PATH or bid == B.BRICK or bid == B.PLANKS: return Color("#C8AE86")
+			return TexFactory.get_item_color(bid)
+	return Color("#2A7EA0")
+
 func _is_opaque(wx: int, wy: int, wz: int) -> bool:
-	if wy < 0:
-		return true
-	if wy >= CH:
-		return false
+	if wy < 0: return true
+	if wy >= CH: return false
 	var c := Vector2i(floori(float(wx) / float(CS)), floori(float(wz) / float(CS)))
 	if not chunks.has(c):
 		return wy < terrain_height(wx, wz)
 	var v: int = chunks[c]["data"][_idx(posmod(wx, CS), wy, posmod(wz, CS))]
 	var a: int = un_a(v)
-	return a != B.AIR and a != B.LEAVES and a != B.CAMPFIRE and un_s(v) == Shape.FULL
+	return a != B.AIR and a != B.LEAVES and a != B.CAMPFIRE and a != B.BED and a != B.CHAIR and a != B.TABLE and a != B.GLASS and un_s(v) == Shape.FULL
 
 func _ao(s1: int, s2: int, corner: int) -> float:
 	if s1 == 1 and s2 == 1:
@@ -536,6 +697,21 @@ func _emit_cube(st: SurfaceTool, x: int, y: int, z: int, id: int) -> void:
 	if id == B.CAMPFIRE:
 		_emit_slab(st, o + Vector3(0.08, 0.0, 0.08), Vector3(0.84, 0.34, 0.84), id)
 		return
+	if id == B.BED:
+		_emit_slab(st, o + Vector3(0.04, 0.0, 0.04), Vector3(0.92, 0.48, 0.92), id)
+		return
+	if id == B.CHAIR:
+		_emit_slab(st, o + Vector3(0.16, 0.0, 0.16), Vector3(0.68, 0.48, 0.68), id)
+		_emit_slab(st, o + Vector3(0.16, 0.48, 0.16), Vector3(0.68, 0.50, 0.16), id)
+		return
+	if id == B.TABLE:
+		_emit_slab(st, o + Vector3(0.05, 0.72, 0.05), Vector3(0.90, 0.16, 0.90), id)
+		_emit_slab(st, o + Vector3(0.10, 0.0, 0.10), Vector3(0.14, 0.72, 0.14), id)
+		_emit_slab(st, o + Vector3(0.76, 0.0, 0.10), Vector3(0.14, 0.72, 0.14), id)
+		_emit_slab(st, o + Vector3(0.10, 0.0, 0.76), Vector3(0.14, 0.72, 0.14), id)
+		_emit_slab(st, o + Vector3(0.76, 0.0, 0.76), Vector3(0.14, 0.72, 0.14), id)
+		return
+
 	if not _is_opaque(x, y + 1, z):
 		var w: int = 1 if _is_opaque(x - 1, y + 1, z) else 0
 		var e: int = 1 if _is_opaque(x + 1, y + 1, z) else 0
@@ -633,7 +809,7 @@ func _rebuild_chunk(coord: Vector2i) -> void:
 	var water_node: MeshInstance3D = ch["water"]
 	water_node.mesh = wst.commit() if has_water else null
 
-	# Vegetación pixel-art 16x16 con alpha scissor (hierba, flores, setas luminosas, cristales)
+	# Follaje verde vivo desde cualquier ángulo (normales UP + Color.WHITE + ALPHA_SCISSOR)
 	var pst := SurfaceTool.new()
 	pst.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_plants: bool = false
@@ -655,10 +831,10 @@ func _rebuild_chunk(coord: Vector2i) -> void:
 			var p2: Vector3 = p1 + Vector3(0.0, ph, 0.0)
 			var p3: Vector3 = p0 + Vector3(0.0, ph, 0.0)
 			pst.set_normal(Vector3.UP)
-			pst.set_color(Color(0.86, 0.86, 0.86)); pst.set_uv(Vector2(u0, 0.98)); pst.add_vertex(p0)
-			pst.set_color(Color(0.86, 0.86, 0.86)); pst.set_uv(Vector2(u1, 0.98)); pst.add_vertex(p1)
+			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u0, 0.98)); pst.add_vertex(p0)
+			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u1, 0.98)); pst.add_vertex(p1)
 			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u1, 0.02)); pst.add_vertex(p2)
-			pst.set_color(Color(0.86, 0.86, 0.86)); pst.set_uv(Vector2(u0, 0.98)); pst.add_vertex(p0)
+			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u0, 0.98)); pst.add_vertex(p0)
 			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u1, 0.02)); pst.add_vertex(p2)
 			pst.set_color(Color.WHITE); pst.set_uv(Vector2(u0, 0.02)); pst.add_vertex(p3)
 	var plant_node: MeshInstance3D = ch["plants_mesh"]

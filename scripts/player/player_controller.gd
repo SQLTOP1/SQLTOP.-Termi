@@ -5,42 +5,46 @@ signal vitals_changed(hp: float, hunger: float)
 signal inventory_changed()
 signal notify_corner(msg: String)
 signal mining_progress(pct: float)
+signal mission_updated(text: String)
+signal open_furnace()
+signal open_craft()
+signal open_chest(cell: Vector3i)
+signal open_trade()
 
 const WALK_SPEED := 5.2
 const CROUCH_SPEED := 2.6
-const FLY_SPEED := 9.0
+const SWIM_SPEED := 3.4
+const FLY_SPEED := 9.2
 const JUMP_VELOCITY := 8.3
 const GRAVITY := 24.0
 
 var world: VoxelWorld = null
+var sky_ref: SkyController = null
 var head: Node3D = null
 var camera: Camera3D = null
 var ray: RayCast3D = null
 var fp_hand: FirstPersonHand = null
 var crack_overlay: MeshInstance3D = null
 var crack_mat: StandardMaterial3D = null
+var highlight_wire: MeshInstance3D = null
 
 var move_vec: Vector2 = Vector2.ZERO
 var is_crouching: bool = false
 var is_flying: bool = false
+var is_in_water: bool = false
 var fly_up_held: bool = false
 var fly_down_held: bool = false
 var slab_mode: bool = false
 var hp: float = 100.0
 var hunger: float = 100.0
+var respawn_pos := Vector3(8.5, 16.0, 8.5)
+var mission_step: int = 0
+
 var _fall_start_y: float = 15.0
 var _was_on_floor: bool = false
 
-# 7 slots en hotbar
-var inventory: Array[Dictionary] = [
-	{ "id": 20, "count": 1 },  # Pico Piedra
-	{ "id": 25, "count": 1 },  # Espada Piedra
-	{ "id": 21, "count": 6 },  # Antorchas
-	{ "id": 5,  "count": 16 }, # Tablones
-	{ "id": 3,  "count": 12 }, # Piedra
-	{ "id": 29, "count": 1 },  # Fogata
-	{ "id": 23, "count": 4 }   # Carne Cruda
-]
+# 24 slots: 0..6 en hotbar + 7..23 en mochila
+var inventory: Array[Dictionary] = []
 var selected_slot: int = 0
 
 var is_mining: bool = false
@@ -54,16 +58,10 @@ var _look_touch_id: int = -1
 
 func _ready() -> void:
 	add_to_group("player")
-	if GameState.creative_mode:
-		inventory = [
-			{ "id": 5,  "count": 99 },
-			{ "id": 3,  "count": 99 },
-			{ "id": 9,  "count": 99 },
-			{ "id": 4,  "count": 99 },
-			{ "id": 8,  "count": 99 },
-			{ "id": 21, "count": 99 },
-			{ "id": 29, "count": 99 }
-		]
+	collision_layer = 2
+	collision_mask = 1 | 2
+
+	_init_default_inventory()
 
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -84,8 +82,9 @@ func _ready() -> void:
 	head.add_child(camera)
 
 	ray = RayCast3D.new()
-	ray.target_position = Vector3(0.0, 0.0, -5.4)
+	ray.target_position = Vector3(0.0, 0.0, -5.6)
 	ray.collision_mask = 1 | 2
+	ray.add_exception(self)
 	camera.add_child(ray)
 
 	fp_hand = FirstPersonHand.new()
@@ -105,7 +104,69 @@ func _ready() -> void:
 	crack_overlay.top_level = true
 	add_child(crack_overlay)
 
+	# Contorno wireframe 3D (1.006) sobre el bloque apuntado
+	highlight_wire = _build_wireframe_cube(1.006)
+	highlight_wire.visible = false
+	highlight_wire.top_level = true
+	add_child(highlight_wire)
+
 	_sync_hand_visual()
+
+func _init_default_inventory() -> void:
+	inventory.clear()
+	if GameState.creative_mode:
+		var cr_init: Array[int] = [5, 3, 9, 4, 91, 55, 93]
+		for id_c: int in cr_init:
+			inventory.append({ "id": id_c, "count": 99 })
+	else:
+		inventory.append({ "id": 71, "count": 1 })  # Pico Piedra
+		inventory.append({ "id": 61, "count": 1 })  # Espada Piedra
+		inventory.append({ "id": 81, "count": 1 })  # Hacha Piedra
+		inventory.append({ "id": 55, "count": 6 })  # Antorchas
+		inventory.append({ "id": 5,  "count": 12 }) # Tablones
+		inventory.append({ "id": 29, "count": 1 })  # Fogata
+		inventory.append({ "id": 23, "count": 4 })  # Carne Cruda
+	while inventory.size() < 24:
+		inventory.append({ "id": 0, "count": 0 })
+
+func _build_wireframe_cube(s: float) -> MeshInstance3D:
+	var h: float = s * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINES)
+	var edges: Array = [
+		[Vector3(-h,-h,-h), Vector3(h,-h,-h)], [Vector3(h,-h,-h), Vector3(h,-h,h)],
+		[Vector3(h,-h,h), Vector3(-h,-h,h)], [Vector3(-h,-h,h), Vector3(-h,-h,-h)],
+		[Vector3(-h,h,-h), Vector3(h,h,-h)], [Vector3(h,h,-h), Vector3(h,h,h)],
+		[Vector3(h,h,h), Vector3(-h,h,h)], [Vector3(-h,h,h), Vector3(-h,h,-h)],
+		[Vector3(-h,-h,-h), Vector3(-h,h,-h)], [Vector3(h,-h,-h), Vector3(h,h,-h)],
+		[Vector3(h,-h,h), Vector3(h,h,h)], [Vector3(-h,-h,h), Vector3(-h,h,h)]
+	]
+	for e_raw in edges:
+		var e: Array = e_raw
+		st.add_vertex(e[0] as Vector3)
+		st.add_vertex(e[1] as Vector3)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.98, 0.94, 0.78, 0.92)
+	mat.no_depth_test = false
+	mi.material_override = mat
+	return mi
+
+func get_mission_text() -> String:
+	match mission_step:
+		0: return "Día 1: Tala madera → Craftea Horno/Fogata → Funde Hierro o cocina"
+		1: return "Día 1: Craftea y coloca un Horno o Fogata"
+		2: return "Día 1: Funde Hierro en el Horno o cocina Carne antes de la noche"
+		_: return "Exploración: Mina minerales y busca una aldea"
+
+func advance_mission(to_step: int) -> void:
+	if to_step > mission_step:
+		mission_step = to_step
+		emit_signal("mission_updated", get_mission_text())
+		if mission_step == 3:
+			emit_signal("notify_corner", "¡Misión Día 1 completada!")
 
 func get_hand_light_range() -> float:
 	return fp_hand.active_light_range if fp_hand != null else 0.0
@@ -130,7 +191,16 @@ func toggle_slab_mode() -> bool:
 	return slab_mode
 
 func select_slot(idx: int) -> void:
-	selected_slot = clampi(idx, 0, maxi(0, inventory.size() - 1))
+	selected_slot = clampi(idx, 0, 6)
+	_sync_hand_visual()
+	emit_signal("inventory_changed")
+
+func swap_slots(a: int, b: int) -> void:
+	if a < 0 or b < 0 or a >= inventory.size() or b >= inventory.size():
+		return
+	var tmp: Dictionary = inventory[a]
+	inventory[a] = inventory[b]
+	inventory[b] = tmp
 	_sync_hand_visual()
 	emit_signal("inventory_changed")
 
@@ -148,19 +218,23 @@ func _sync_hand_visual() -> void:
 		fp_hand.set_held_item("none", 0)
 		return
 	var id: int = int(it.get("id", 0))
-	if id == 20:
+	if id >= 70 and id <= 76:
 		fp_hand.set_held_item("pickaxe", id)
-	elif id == 25:
+	elif id >= 60 and id <= 66:
 		fp_hand.set_held_item("sword", id)
-	elif id == 21:
+	elif id >= 80 and id <= 86:
+		fp_hand.set_held_item("axe", id)
+	elif id == 88:
+		fp_hand.set_held_item("shield", id)
+	elif id == 55:
 		fp_hand.set_held_item("torch", id)
-	elif id == 22:
+	elif id == 56 or id == 94:
 		fp_hand.set_held_item("lantern", id)
 	elif id == 8:
 		fp_hand.set_held_item("prism", id)
 	elif id == 23 or id == 26:
 		fp_hand.set_held_item("food", id)
-	elif id >= 24:
+	elif id >= 24 and id <= 54:
 		fp_hand.set_held_item("item", id)
 	else:
 		fp_hand.set_held_item("block", id)
@@ -169,25 +243,49 @@ func trigger_jump() -> void:
 	if is_flying:
 		velocity.y = 6.5
 		return
+	if is_in_water:
+		velocity.y = 4.8
+		GameState.play_sfx("swim")
+		return
 	if is_on_floor():
 		velocity.y = JUMP_VELOCITY
 		GameState.play_sfx("jump")
 
+func _get_sword_damage(item_id: int) -> float:
+	if item_id >= 60 and item_id <= 66:
+		var tier: int = item_id - 60
+		var dmgs: Array[float] = [26.0, 36.0, 44.0, 54.0, 66.0, 80.0, 98.0]
+		return dmgs[clampi(tier, 0, 6)]
+	if item_id >= 80 and item_id <= 86:
+		return 24.0 + float(item_id - 80) * 6.0
+	if item_id >= 70 and item_id <= 76:
+		return 20.0 + float(item_id - 70) * 4.0
+	return 14.0
+
+func _get_pick_speed(item_id: int) -> float:
+	if item_id >= 70 and item_id <= 76:
+		var speeds: Array[float] = [1.5, 2.0, 2.5, 3.1, 3.8, 4.6, 5.8]
+		return speeds[clampi(item_id - 70, 0, 6)]
+	return 1.0
+
+func _get_axe_speed(item_id: int) -> float:
+	if item_id >= 80 and item_id <= 86:
+		var speeds: Array[float] = [1.4, 1.8, 2.2, 2.7, 3.3, 4.0, 5.0]
+		return speeds[clampi(item_id - 80, 0, 6)]
+	return 1.0
+
 func start_mine_or_attack() -> void:
 	if ray == null or camera == null:
 		return
+	var sel_id: int = int(inventory[selected_slot].get("id", 0))
+	var sel_cnt: int = int(inventory[selected_slot].get("count", 0))
+	var extra_reach: float = float(sel_id - 60) * 0.22 if (sel_id >= 60 and sel_id <= 66) else 0.0
+	ray.target_position = Vector3(0.0, 0.0, -(5.6 + extra_reach))
 	ray.force_raycast_update()
 	if ray.is_colliding():
 		var col: Object = ray.get_collider()
 		if col != null and col.has_method("take_damage"):
-			var sel_id: int = int(inventory[selected_slot].get("id", 0))
-			var sel_cnt: int = int(inventory[selected_slot].get("count", 0))
-			var dmg: float = 16.0
-			if sel_cnt > 0 or GameState.creative_mode:
-				if sel_id == 25:
-					dmg = 44.0 # Espada de Piedra
-				elif sel_id == 20:
-					dmg = 28.0 # Pico de Piedra
+			var dmg: float = _get_sword_damage(sel_id) if (sel_cnt > 0 or GameState.creative_mode) else 14.0
 			var push: Vector3 = -camera.global_transform.basis.z
 			push.y = 0.0
 			col.call("take_damage", dmg, push.normalized())
@@ -203,6 +301,66 @@ func stop_mine() -> void:
 		crack_overlay.visible = false
 	emit_signal("mining_progress", 0.0)
 
+func _item_to_block_id(item_id: int) -> int:
+	if item_id >= 1 and item_id <= 10:
+		return item_id
+	if item_id == 29:
+		return VoxelWorld.B.CAMPFIRE
+	if item_id == 53:
+		return VoxelWorld.B.GLASS
+	if item_id == 90:
+		return VoxelWorld.B.CRAFT_TABLE
+	if item_id == 91:
+		return VoxelWorld.B.FURNACE
+	if item_id == 92:
+		return VoxelWorld.B.CHEST
+	if item_id == 93:
+		return VoxelWorld.B.BED
+	if item_id == 94:
+		return VoxelWorld.B.LANTERN_BLK
+	if item_id == 95:
+		return VoxelWorld.B.CHAIR
+	if item_id == 96:
+		return VoxelWorld.B.TABLE
+	return 0
+
+func _block_to_drop_id(bid: int) -> int:
+	if bid == VoxelWorld.B.GRASS:
+		return VoxelWorld.B.DIRT
+	if bid == VoxelWorld.B.CAMPFIRE:
+		return 29
+	if bid >= VoxelWorld.B.ORE_COAL and bid <= VoxelWorld.B.ORE_LI:
+		return ElementsDB.get_ore_drop_id(bid)
+	if bid == VoxelWorld.B.CRAFT_TABLE:
+		return 90
+	if bid == VoxelWorld.B.FURNACE:
+		return 91
+	if bid == VoxelWorld.B.CHEST:
+		return 92
+	if bid == VoxelWorld.B.BED:
+		return 93
+	if bid == VoxelWorld.B.LANTERN_BLK:
+		return 94
+	if bid == VoxelWorld.B.CHAIR:
+		return 95
+	if bid == VoxelWorld.B.TABLE:
+		return 96
+	if bid == VoxelWorld.B.GLASS:
+		return 53
+	if bid == VoxelWorld.B.PATH:
+		return VoxelWorld.B.STONE
+	return bid
+
+func _overlaps_player_aabb(cell: Vector3i) -> bool:
+	# Verificación estricta AABB bloque vs hitbox del jugador (evita clipping al hacer pilares)
+	var b_min := Vector3(float(cell.x), float(cell.y), float(cell.z))
+	var b_max := b_min + Vector3.ONE
+	var p_min := Vector3(global_position.x - 0.31, global_position.y + 0.02, global_position.z - 0.31)
+	var p_max := Vector3(global_position.x + 0.31, global_position.y + 1.72, global_position.z + 0.31)
+	return (b_min.x < p_max.x and b_max.x > p_min.x and
+		b_min.y < p_max.y and b_max.y > p_min.y and
+		b_min.z < p_max.z and b_max.z > p_min.z)
+
 func trigger_place_or_use() -> void:
 	if selected_slot < 0 or selected_slot >= inventory.size():
 		return
@@ -210,24 +368,59 @@ func trigger_place_or_use() -> void:
 	var cnt: int = int(it.get("count", 0))
 	var id: int = int(it.get("id", 0))
 
-	# 1. Interacción con Fogata para cocinar Carne Cruda -> Carne Asada
+	# 1. Interacciones con entidades (Aldeanos) y bloques funcionales
 	if world != null and ray != null:
+		ray.target_position = Vector3(0.0, 0.0, -5.6)
 		ray.force_raycast_update()
 		if ray.is_colliding():
-			var pt_c: Vector3 = ray.get_collision_point()
-			var n_c: Vector3 = ray.get_collision_normal()
-			var hit_cell := Vector3i(floori(pt_c.x - n_c.x * 0.05), floori(pt_c.y - n_c.y * 0.05), floori(pt_c.z - n_c.z * 0.05))
-			if VoxelWorld.un_a(world.get_voxel(hit_cell)) == VoxelWorld.B.CAMPFIRE:
-				if count_item(23) > 0:
-					consume_item(23, 1)
-					add_item(26, 1) # Carne Asada
-					GameState.play_sfx("cook")
-					world.spawn_block_particles(Vector3(float(hit_cell.x) + 0.5, float(hit_cell.y) + 0.7, float(hit_cell.z) + 0.5), Color("#FFAE38"), 10)
-					emit_signal("notify_corner", "¡Carne Asada cocinada en la fogata!")
+			var col_obj: Object = ray.get_collider()
+			if col_obj is VoxelMob:
+				var vm := col_obj as VoxelMob
+				if vm.is_villager:
+					GameState.play_sfx("pop")
+					emit_signal("open_trade")
 					return
-				else:
-					emit_signal("notify_corner", "Necesitas Carne Cruda para cocinar")
+			else:
+				var pt_c: Vector3 = ray.get_collision_point()
+				var n_c: Vector3 = ray.get_collision_normal()
+				var hit_cell := Vector3i(floori(pt_c.x - n_c.x * 0.05), floori(pt_c.y - n_c.y * 0.05), floori(pt_c.z - n_c.z * 0.05))
+				var hit_bid: int = VoxelWorld.un_a(world.get_voxel(hit_cell))
+
+				if hit_bid == VoxelWorld.B.FURNACE:
+					GameState.play_sfx("pop")
+					emit_signal("open_furnace")
 					return
+				elif hit_bid == VoxelWorld.B.CRAFT_TABLE:
+					GameState.play_sfx("pop")
+					emit_signal("open_craft")
+					return
+				elif hit_bid == VoxelWorld.B.CHEST:
+					GameState.play_sfx("pop")
+					emit_signal("open_chest", hit_cell)
+					return
+				elif hit_bid == VoxelWorld.B.BED:
+					respawn_pos = Vector3(float(hit_cell.x) + 0.5, float(hit_cell.y) + 1.0, float(hit_cell.z) + 0.5)
+					hp = minf(100.0, hp + 30.0)
+					emit_signal("vitals_changed", hp, hunger)
+					GameState.play_sfx("sleep")
+					if sky_ref != null and sky_ref.is_night():
+						GameState.time_of_day = 0.25
+						emit_signal("notify_corner", "Dormiste hasta el amanecer · Punto de reaparición guardado")
+					else:
+						emit_signal("notify_corner", "Punto de reaparición guardado en la cama")
+					return
+				elif hit_bid == VoxelWorld.B.CAMPFIRE:
+					if count_item(23) > 0:
+						consume_item(23, 1)
+						add_item(26, 1) # Carne Asada
+						GameState.play_sfx("cook")
+						world.spawn_block_particles(Vector3(float(hit_cell.x) + 0.5, float(hit_cell.y) + 0.7, float(hit_cell.z) + 0.5), Color("#FFAE38"), 10)
+						emit_signal("notify_corner", "¡Carne Asada cocinada en la fogata!")
+						advance_mission(3)
+						return
+					else:
+						emit_signal("notify_corner", "Necesitas Carne Cruda para cocinar en la fogata")
+						return
 
 	if not GameState.creative_mode and cnt <= 0:
 		return
@@ -237,31 +430,36 @@ func trigger_place_or_use() -> void:
 		if hunger < 99.0 or hp < 99.0:
 			if not GameState.creative_mode:
 				it["count"] = cnt - 1
-			hunger = minf(100.0, hunger + (45.0 if id == 26 else 22.0))
-			hp = minf(100.0, hp + (35.0 if id == 26 else 12.0))
+			hunger = minf(100.0, hunger + (48.0 if id == 26 else 22.0))
+			hp = minf(100.0, hp + (36.0 if id == 26 else 12.0))
 			GameState.play_sfx("eat")
 			emit_signal("vitals_changed", hp, hunger)
 			emit_signal("inventory_changed")
 			_sync_hand_visual()
 		return
 
-	# 3. Colocar Fogata (29) o Bloques (1..10)
-	var place_block_id: int = VoxelWorld.B.CAMPFIRE if id == 29 else id
-	if (place_block_id < 1 or place_block_id > 11) or world == null or ray == null or camera == null:
+	# 3. Colocar bloques, muebles funcionales y losas verticales
+	var place_block_id: int = _item_to_block_id(id)
+	if place_block_id == 0 or world == null or ray == null or camera == null:
 		return
 
 	ray.force_raycast_update()
 	if not ray.is_colliding():
 		return
+	var col_p: Object = ray.get_collider()
+	if col_p is VoxelMob:
+		return
+
 	var pt: Vector3 = ray.get_collision_point()
 	var n: Vector3 = ray.get_collision_normal()
 	var inside := Vector3i(floori(pt.x - n.x * 0.05), floori(pt.y - n.y * 0.05), floori(pt.z - n.z * 0.05))
 	var existing: int = world.get_voxel(inside)
 	var es: int = VoxelWorld.un_s(existing)
 	var ea: int = VoxelWorld.un_a(existing)
+	var is_functional: bool = (place_block_id == VoxelWorld.B.CAMPFIRE or place_block_id >= VoxelWorld.B.CRAFT_TABLE)
 
 	# Fusionar 2 losas verticales distintas en un mismo bloque
-	if place_block_id != VoxelWorld.B.CAMPFIRE and es >= VoxelWorld.Shape.V_NORTH and es <= VoxelWorld.Shape.V_EAST:
+	if not is_functional and es >= VoxelWorld.Shape.V_NORTH and es <= VoxelWorld.Shape.V_EAST:
 		var merged: int = 0
 		if es == VoxelWorld.Shape.V_NORTH:
 			merged = VoxelWorld.pack_v(ea, place_block_id, VoxelWorld.Shape.DUAL_NS)
@@ -282,11 +480,11 @@ func trigger_place_or_use() -> void:
 		return
 
 	var place := Vector3i(floori(pt.x + n.x * 0.05), floori(pt.y + n.y * 0.05), floori(pt.z + n.z * 0.05))
-	if Vector3(float(place.x) + 0.5, float(place.y) + 0.5, float(place.z) + 0.5).distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < 0.85:
+	if _overlaps_player_aabb(place):
 		return
 
 	var shape: int = VoxelWorld.Shape.FULL
-	if slab_mode and place_block_id != VoxelWorld.B.CAMPFIRE:
+	if slab_mode and not is_functional:
 		var fwd: Vector3 = -camera.global_transform.basis.z
 		if absf(fwd.x) > absf(fwd.z):
 			shape = VoxelWorld.Shape.V_WEST if fwd.x > 0.0 else VoxelWorld.Shape.V_EAST
@@ -294,6 +492,8 @@ func trigger_place_or_use() -> void:
 			shape = VoxelWorld.Shape.V_NORTH if fwd.z > 0.0 else VoxelWorld.Shape.V_SOUTH
 
 	world.set_voxel(place, VoxelWorld.pack_v(place_block_id, 0, shape), true)
+	if place_block_id == VoxelWorld.B.FURNACE or place_block_id == VoxelWorld.B.CAMPFIRE:
+		advance_mission(2)
 	if not GameState.creative_mode:
 		it["count"] = cnt - 1
 	if fp_hand != null:
@@ -303,8 +503,10 @@ func trigger_place_or_use() -> void:
 	_sync_hand_visual()
 
 func add_item(id: int, qty: int) -> void:
+	if id <= 0 or qty <= 0:
+		return
 	for it in inventory:
-		if int(it.get("id", -1)) == id:
+		if int(it.get("id", -1)) == id and int(it.get("count", 0)) > 0:
 			it["count"] = int(it.get("count", 0)) + qty
 			emit_signal("inventory_changed")
 			_sync_hand_visual()
@@ -341,7 +543,16 @@ func consume_item(id: int, qty: int) -> void:
 func take_player_damage(amt: float, knock: Vector3 = Vector3.ZERO) -> void:
 	if GameState.creative_mode:
 		return
-	hp = maxf(0.0, hp - amt)
+	var final_amt: float = amt
+	# Escudo (ID 88) reduce el daño recibido en 55% si está equipado o en la hotbar
+	var has_shield: bool = false
+	for i in range(mini(7, inventory.size())):
+		if int(inventory[i].get("id", 0)) == 88 and int(inventory[i].get("count", 0)) > 0:
+			has_shield = true
+			break
+	if has_shield:
+		final_amt *= 0.45
+	hp = maxf(0.0, hp - final_amt)
 	velocity.x += knock.x * 5.0
 	velocity.z += knock.z * 5.0
 	velocity.y = maxf(velocity.y, 3.2)
@@ -350,11 +561,10 @@ func take_player_damage(amt: float, knock: Vector3 = Vector3.ZERO) -> void:
 	if hp <= 0.0:
 		hp = 100.0
 		hunger = 80.0
-		var gy: float = world.get_ground_y(8.5, 8.5) if world != null else 14.0
-		global_position = Vector3(8.5, gy + 0.5, 8.5)
+		global_position = respawn_pos
 		velocity = Vector3.ZERO
 		emit_signal("vitals_changed", hp, hunger)
-		emit_signal("notify_corner", "Has reaparecido en el campamento")
+		emit_signal("notify_corner", "Has reaparecido en tu punto seguro")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if head == null:
@@ -378,13 +588,23 @@ func _physics_process(delta: float) -> void:
 	var target_eye: float = 1.24 if is_crouching else 1.54
 	head.position.y = lerpf(head.position.y, target_eye, minf(1.0, delta * 12.0))
 
+	# Detectar natación en agua
+	var water_y: float = float(VoxelWorld.WATER_LEVEL) + 0.65
+	is_in_water = (not is_flying) and (global_position.y < water_y)
+
 	if is_flying:
 		var vy: float = 0.0
 		if fly_up_held:
-			vy = 6.2
+			vy = 6.4
 		elif fly_down_held or is_crouching:
-			vy = -6.2
+			vy = -6.4
 		velocity.y = lerpf(velocity.y, vy, minf(1.0, delta * 10.0))
+	elif is_in_water:
+		# Física de nado: amortiguación suave y cero daño por caída
+		_fall_start_y = global_position.y
+		_was_on_floor = true
+		var target_vy: float = 3.8 if fly_up_held else (-2.6 if is_crouching else -0.8)
+		velocity.y = lerpf(velocity.y, target_vy, minf(1.0, delta * 5.0))
 	else:
 		if not is_on_floor():
 			if _was_on_floor:
@@ -393,8 +613,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			if not _was_on_floor:
 				var fell: float = _fall_start_y - global_position.y
-				if fell > 4.6:
-					take_player_damage(floorf((fell - 4.0) * 9.0))
+				if fell > 4.2:
+					take_player_damage(floorf((fell - 3.8) * 9.0))
 		_was_on_floor = is_on_floor()
 
 	var inp: Vector2 = move_vec
@@ -404,30 +624,31 @@ func _physics_process(delta: float) -> void:
 			trigger_jump()
 
 	var dir: Vector3 = (transform.basis * Vector3(inp.x, 0.0, inp.y)).normalized()
-	var spd: float = FLY_SPEED if is_flying else (CROUCH_SPEED if is_crouching else WALK_SPEED)
-	var accel: float = 14.0 if (is_on_floor() or is_flying) else 4.5
+	var spd: float = FLY_SPEED if is_flying else (SWIM_SPEED if is_in_water else (CROUCH_SPEED if is_crouching else WALK_SPEED))
+	var accel: float = 14.0 if (is_on_floor() or is_flying) else (6.0 if is_in_water else 4.5)
 	velocity.x = lerpf(velocity.x, dir.x * spd, minf(1.0, accel * delta))
 	velocity.z = lerpf(velocity.z, dir.z * spd, minf(1.0, accel * delta))
 
 	move_and_slide()
 
-	if not is_flying and is_on_floor() and is_on_wall() and not is_crouching and dir.length() > 0.35:
+	if not is_flying and not is_in_water and is_on_floor() and is_on_wall() and not is_crouching and dir.length() > 0.35:
 		velocity.y = JUMP_VELOCITY * 0.92
 
-	# Pasos procedurales y hambre
+	# Pasos procedurales / nado y hambre
 	var hspd: float = Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and hspd > 0.6:
+	if (is_on_floor() or is_in_water) and hspd > 0.6:
 		_step_timer -= delta
 		if _step_timer <= 0.0:
-			_step_timer = 0.42 if not is_crouching else 0.60
-			GameState.play_sfx("step")
+			_step_timer = 0.55 if is_in_water else (0.42 if not is_crouching else 0.60)
+			GameState.play_sfx("swim" if is_in_water else "step")
 		if not GameState.creative_mode:
-			hunger = maxf(0.0, hunger - delta * 0.11)
+			hunger = maxf(0.0, hunger - delta * 0.10)
 	if not GameState.creative_mode and hunger > 70.0 and hp < 100.0:
 		hp = minf(100.0, hp + delta * 1.2)
 
 	if fp_hand != null:
-		fp_hand.update_hand(delta, hspd, is_on_floor())
+		fp_hand.update_hand(delta, hspd, is_on_floor() or is_in_water)
+	_update_highlight()
 	_update_mining(delta)
 
 	_save_timer += delta
@@ -436,11 +657,33 @@ func _physics_process(delta: float) -> void:
 		emit_signal("vitals_changed", hp, hunger)
 		save_progress(true)
 
+func _update_highlight() -> void:
+	if highlight_wire == null or ray == null or world == null:
+		return
+	ray.target_position = Vector3(0.0, 0.0, -5.6)
+	ray.force_raycast_update()
+	if ray.is_colliding():
+		var col: Object = ray.get_collider()
+		if not (col is VoxelMob):
+			var pt: Vector3 = ray.get_collision_point()
+			var n: Vector3 = ray.get_collision_normal()
+			var cell := Vector3i(floori(pt.x - n.x * 0.05), floori(pt.y - n.y * 0.05), floori(pt.z - n.z * 0.05))
+			if VoxelWorld.un_a(world.get_voxel(cell)) != VoxelWorld.B.AIR:
+				highlight_wire.visible = true
+				highlight_wire.global_position = Vector3(float(cell.x) + 0.5, float(cell.y) + 0.5, float(cell.z) + 0.5)
+				return
+	highlight_wire.visible = false
+
 func _update_mining(delta: float) -> void:
 	if not is_mining or world == null or ray == null:
 		return
+	ray.target_position = Vector3(0.0, 0.0, -5.6)
 	ray.force_raycast_update()
 	if not ray.is_colliding():
+		stop_mine()
+		return
+	var col_m: Object = ray.get_collider()
+	if col_m is VoxelMob:
 		stop_mine()
 		return
 	var pt: Vector3 = ray.get_collision_point()
@@ -452,6 +695,10 @@ func _update_mining(delta: float) -> void:
 		stop_mine()
 		return
 
+	var sel_id: int = int(inventory[selected_slot].get("id", 0))
+	var sel_cnt: int = int(inventory[selected_slot].get("count", 0))
+	var has_item: bool = sel_cnt > 0 or GameState.creative_mode
+
 	if cell != _mine_cell:
 		_mine_cell = cell
 		_mine_prog = 0.0
@@ -460,8 +707,13 @@ func _update_mining(delta: float) -> void:
 		else:
 			var info: Dictionary = VoxelWorld.BLOCK_INFO.get(id, VoxelWorld.BLOCK_INFO[3])
 			var hard: float = float(info["hard"])
-			var has_pick: bool = (int(inventory[selected_slot].get("id", 0)) == 20 and int(inventory[selected_slot].get("count", 0)) > 0)
-			_mine_need = maxf(0.20, hard / (2.0 if has_pick else 1.0))
+			var mult: float = 1.0
+			if has_item:
+				if id == VoxelWorld.B.LOG or id == VoxelWorld.B.PLANKS or id == VoxelWorld.B.CRAFT_TABLE or id == VoxelWorld.B.CHEST or id == VoxelWorld.B.CHAIR or id == VoxelWorld.B.TABLE:
+					mult = _get_axe_speed(sel_id)
+				else:
+					mult = _get_pick_speed(sel_id)
+			_mine_need = maxf(0.14, hard / mult)
 
 	_mine_prog += delta
 	_mine_tick -= delta
@@ -481,21 +733,23 @@ func _update_mining(delta: float) -> void:
 	if _mine_prog >= _mine_need:
 		var break_pos := Vector3(float(cell.x) + 0.5, float(cell.y) + 0.5, float(cell.z) + 0.5)
 		world.set_voxel(cell, 0, true)
-		var b_col: Color = TexFactory.get_item_color(29 if id == VoxelWorld.B.CAMPFIRE else id)
+		var drop_id: int = _block_to_drop_id(id)
+		var b_col: Color = TexFactory.get_item_color(drop_id)
 		world.spawn_block_particles(break_pos, b_col, 12)
 		GameState.play_sfx("break")
 
 		if not GameState.creative_mode:
-			var drop_id: int = VoxelWorld.B.DIRT if id == VoxelWorld.B.GRASS else (29 if id == VoxelWorld.B.CAMPFIRE else id)
 			world.spawn_drop(drop_id, 1, break_pos, self)
 			if id == VoxelWorld.B.LEAVES and randf() < 0.35:
 				world.spawn_drop(23, 1, break_pos + Vector3(0.2, 0.0, 0.0), self)
-			hunger = maxf(0.0, hunger - 0.45)
+			hunger = maxf(0.0, hunger - 0.42)
 			emit_signal("vitals_changed", hp, hunger)
 
-		# Tala realista (Timber) al romper cualquier tronco
+		# Tala realista (Timber) acelerada según tier del hacha
 		if id == VoxelWorld.B.LOG:
-			world.chop_tree_timber(cell, self)
+			advance_mission(1)
+			var axe_spd: float = _get_axe_speed(sel_id) if has_item else 1.0
+			world.chop_tree_timber(cell, self, axe_spd)
 
 		_mine_prog = 0.0
 		_mine_cell = Vector3i(-999, -999, -999)
@@ -508,13 +762,16 @@ func save_progress(silent: bool = false) -> void:
 		return
 	var d := {
 		"pos": global_position,
+		"respawn": respawn_pos,
 		"yaw": rotation.y,
 		"hp": hp,
 		"hunger": hunger,
+		"mission": mission_step,
 		"time": GameState.time_of_day,
 		"creative": GameState.creative_mode,
 		"inv": inventory,
-		"edits": world.world_edits
+		"edits": world.world_edits,
+		"chests": world.chest_storage
 	}
 	GameState.save_world_data(d)
 	if not silent:
@@ -526,14 +783,20 @@ func load_progress() -> bool:
 		return false
 	if world != null and d.has("edits") and d["edits"] is Dictionary:
 		world.world_edits = d["edits"]
+	if world != null and d.has("chests") and d["chests"] is Dictionary:
+		world.chest_storage = d["chests"]
 	if d.has("pos") and d["pos"] is Vector3:
 		global_position = d["pos"]
+	if d.has("respawn") and d["respawn"] is Vector3:
+		respawn_pos = d["respawn"]
 	if d.has("yaw"):
 		rotation.y = float(d["yaw"])
 	if d.has("hp"):
 		hp = float(d["hp"])
 	if d.has("hunger"):
 		hunger = float(d["hunger"])
+	if d.has("mission"):
+		mission_step = int(d["mission"])
 	if d.has("time"):
 		GameState.time_of_day = float(d["time"])
 	if d.has("creative"):
@@ -543,9 +806,10 @@ func load_progress() -> bool:
 		for item_raw in d["inv"]:
 			if item_raw is Dictionary:
 				inventory.append(item_raw)
-		while inventory.size() < 7:
+		while inventory.size() < 24:
 			inventory.append({ "id": 0, "count": 0 })
 	emit_signal("vitals_changed", hp, hunger)
 	emit_signal("inventory_changed")
+	emit_signal("mission_updated", get_mission_text())
 	_sync_hand_visual()
 	return true

@@ -127,7 +127,7 @@ func _build_menu_ui() -> void:
 	vbox.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "SQLTOP EDITION · NEXT-GEN VOXEL"
+	sub.text = "SQLTOP EDITION · v2.1 NEXT-GEN VOXEL"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", Color("#BCEEE8"))
@@ -139,7 +139,7 @@ func _build_menu_ui() -> void:
 	spacer.custom_minimum_size = Vector2(0, 8)
 	vbox.add_child(spacer)
 
-	var btn_play := _make_btn("Jugar Supervivencia", Color("#2EC4B6"), 25)
+	var btn_play := _make_btn("Jugar Supervivencia", Color("#2EC4B6"), 61)
 	btn_play.pressed.connect(func() -> void:
 		GameState.play_sfx("pop")
 		GameState.creative_mode = false
@@ -168,7 +168,7 @@ func _build_menu_ui() -> void:
 	)
 	vbox.add_child(btn_cont)
 
-	var btn_opt := _make_btn("Opciones", Color("#647692"), 20)
+	var btn_opt := _make_btn("Opciones", Color("#647692"), 71)
 	btn_opt.pressed.connect(func() -> void:
 		GameState.play_sfx("pop")
 		if _opts_panel != null:

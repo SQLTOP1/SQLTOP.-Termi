@@ -13,7 +13,7 @@ var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
 
 func _ready() -> void:
-	for i in range(3):
+	for i in range(4):
 		var ap := AudioStreamPlayer.new()
 		add_child(ap)
 		_sfx_pool.append(ap)
@@ -47,6 +47,8 @@ func play_sfx(kind: String) -> void:
 	match kind:
 		"step":
 			play_tone(randf_range(95.0, 125.0), 65.0, 0.045, 0.08, true)
+		"swim":
+			play_tone(randf_range(180.0, 240.0), 110.0, 0.09, 0.12, true)
 		"mine":
 			play_tone(randf_range(160.0, 210.0), 95.0, 0.055, 0.14, true)
 		"break":
@@ -67,6 +69,10 @@ func play_sfx(kind: String) -> void:
 			play_tone(520.0, 920.0, 0.16, 0.20, true)
 		"timber":
 			play_tone(130.0, 48.0, 0.18, 0.24, true)
+		"meow":
+			play_tone(640.0, 920.0, 0.22, 0.16, false)
+		"sleep":
+			play_tone(360.0, 540.0, 0.30, 0.15, false)
 		_:
 			play_tone(320.0, 420.0, 0.07, 0.15, false)
 
