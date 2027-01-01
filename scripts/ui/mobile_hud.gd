@@ -17,6 +17,7 @@ var boss_hp_bar: ProgressBar = null
 var _boss_scan_t: float = 0.0
 var mine_bar: ProgressBar = null
 var corner_lbl: Label = null
+var mission_pill: PanelContainer = null
 var mission_lbl: Label = null
 var item_name_lbl: Label = null
 var hotbar_box: HBoxContainer = null
@@ -202,7 +203,6 @@ const RECIPES := [
 	{ "cat": "furniture", "out": 95,  "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Silla de Madera" },
 	{ "cat": "furniture", "out": 109, "qty": 1, "cost": [[5, 6], [28, 1]], "label": "Estantería" },
 	{ "cat": "furniture", "out": 92,  "qty": 1, "cost": [[5, 8]], "label": "Cofre Almacén" },
-	{ "cat": "furniture", "out": 93,  "qty": 1, "cost": [[27, 3], [5, 3]], "label": "Cama Funcional" },
 	{ "cat": "furniture", "out": 94,  "qty": 1, "cost": [[41, 1], [55, 1]], "label": "Farol Luminoso" },
 	{ "cat": "furniture", "out": 90,  "qty": 1, "cost": [[5, 4]], "label": "Mesa de Crafteo" },
 	{ "cat": "furniture", "out": 91,  "qty": 1, "cost": [[3, 8]], "label": "Horno Metalúrgico" }
@@ -476,15 +476,29 @@ func _build_hud() -> void:
 	minimap.position = Vector2(14, 12)
 	root.add_child(minimap)
 
-	# Objetivo breve opcional (se oculta automáticamente al completarse)
+	# Objetivo breve opcional en pastilla oscura translúcida (100% legible sobre cualquier cielo)
+	mission_pill = PanelContainer.new()
+	mission_pill.position = Vector2(194, 14)
+	mission_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mpsb := StyleBoxFlat.new()
+	mpsb.bg_color = Color(0.068, 0.104, 0.156, 0.74)
+	mpsb.border_color = Color(0.84, 0.72, 0.36, 0.56)
+	mpsb.set_border_width_all(1)
+	mpsb.set_corner_radius_all(8)
+	mpsb.content_margin_left = 10
+	mpsb.content_margin_right = 10
+	mpsb.content_margin_top = 4
+	mpsb.content_margin_bottom = 4
+	mission_pill.add_theme_stylebox_override("panel", mpsb)
+	root.add_child(mission_pill)
+
 	mission_lbl = Label.new()
-	mission_lbl.position = Vector2(196, 16)
 	mission_lbl.add_theme_font_size_override("font_size", 12)
-	mission_lbl.add_theme_color_override("font_color", Color("#DDF6F2"))
-	mission_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.94))
-	mission_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	mission_lbl.add_theme_color_override("font_color", Color("#F5F0E4"))
+	mission_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.05, 0.09, 0.95))
+	mission_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	mission_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(mission_lbl)
+	mission_pill.add_child(mission_lbl)
 
 	# Destello rojo de alerta al recibir daño (cierra modales automáticamente)
 	damage_flash = ColorRect.new()
@@ -889,6 +903,26 @@ func _refresh_hotbar() -> void:
 	if hytale_inv_ui != null and hytale_inv_ui.visible:
 		hytale_inv_ui.refresh_all()
 
+func _style_pause_btn(txt: String, bg_col: Color, border_col: Color, min_h: int = 36) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = Vector2(0, min_h)
+	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_color_override("font_color", Color("#FAF4E6"))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.border_color = border_col
+	sb.set_border_width_all(2 if border_col == Color("#F4C858") else 1)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(6)
+	b.add_theme_stylebox_override("normal", sb)
+	var sb_h := sb.duplicate() as StyleBoxFlat
+	sb_h.bg_color = bg_col.lightened(0.14)
+	sb_h.border_color = Color("#F4C858")
+	b.add_theme_stylebox_override("hover", sb_h)
+	b.add_theme_stylebox_override("pressed", sb_h)
+	return b
+
 func _style_modal(p: PanelContainer, border_col: Color) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.06, 0.09, 0.16, 0.96)
@@ -913,7 +947,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.3"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.4"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -950,31 +984,30 @@ func _build_modals(root: Control) -> void:
 		var pair: Array = pair_raw
 		var lbl_txt: String = str(pair[0])
 		var vd_val: int = int(pair[1])
-		var vb := Button.new()
-		vb.text = lbl_txt
+		var vb := _style_pause_btn(lbl_txt, Color(0.10, 0.16, 0.25, 0.94), Color(0.62, 0.72, 0.84, 0.45), 32)
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vb.pressed.connect(func() -> void:
 			GameState.view_distance_chunks = vd_val
 			_show_notice("Visión: " + lbl_txt)
 		)
 		vd_row.add_child(vb)
 
-	var sh_btn := Button.new()
-	sh_btn.text = "Sombras: ON" if GameState.shadows_enabled else "Sombras: OFF"
+	var sh_btn := _style_pause_btn("Sombras: ON" if GameState.shadows_enabled else "Sombras: OFF", Color(0.10, 0.16, 0.25, 0.94), Color(0.78, 0.68, 0.40, 0.55), 36)
 	sh_btn.pressed.connect(func() -> void:
 		GameState.shadows_enabled = not GameState.shadows_enabled
 		sh_btn.text = "Sombras: ON" if GameState.shadows_enabled else "Sombras: OFF"
 	)
 	pv.add_child(sh_btn)
 
-	var b_save := Button.new(); b_save.text = "Guardar Mundo"
+	var b_save := _style_pause_btn("Guardar Mundo", Color(0.10, 0.16, 0.25, 0.94), Color(0.78, 0.68, 0.40, 0.55), 36)
 	b_save.pressed.connect(func() -> void: player.save_progress(false))
 	pv.add_child(b_save)
 
-	var b_res := Button.new(); b_res.text = "Continuar"
+	var b_res := _style_pause_btn("Continuar", Color("#2B8A5E"), Color("#F4C858"), 40)
 	b_res.pressed.connect(_toggle_pause)
 	pv.add_child(b_res)
 
-	var b_menu := Button.new(); b_menu.text = "Menú Principal"
+	var b_menu := _style_pause_btn("Menú Principal", Color(0.24, 0.13, 0.17, 0.92), Color(0.78, 0.42, 0.46, 0.62), 36)
 	b_menu.pressed.connect(func() -> void:
 		player.save_progress(true)
 		if player.world != null:
@@ -1009,7 +1042,7 @@ func _build_modals(root: Control) -> void:
 	outer_v.add_child(hdr_row)
 
 	craft_title_lbl = Label.new()
-	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.3"
+	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.4"
 	craft_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_title_lbl.add_theme_font_size_override("font_size", 15)
 	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
@@ -1333,7 +1366,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.3"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.4"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -2143,13 +2176,17 @@ func _on_mission(_txt: String) -> void:
 		return
 	if player.mission_step >= 3 or GameState.creative_mode:
 		mission_lbl.visible = false
+		if mission_pill != null: mission_pill.visible = false
 		return
 	mission_lbl.visible = true
+	if mission_pill != null: mission_pill.visible = true
 	match player.mission_step:
 		0: mission_lbl.text = "Obj: Tala madera"
 		1: mission_lbl.text = "Obj: Crea Horno o Fogata"
 		2: mission_lbl.text = "Obj: Funde Hierro o cocina"
-		_: mission_lbl.visible = false
+		_:
+			mission_lbl.visible = false
+			if mission_pill != null: mission_pill.visible = false
 
 func _show_notice(msg: String) -> void:
 	if corner_lbl != null:

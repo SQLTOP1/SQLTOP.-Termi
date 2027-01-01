@@ -27,6 +27,7 @@ var horizon_color: Color = Color("#9AD2F5")
 var rain_intensity: float = 0.0
 var _weather_timer: float = 95.0 # Primera lluvia suave tras ~1.5 min de juego
 var _was_night_cycle: bool = false
+var _cave_dim: float = 0.0
 
 func _ready() -> void:
 	world_env = WorldEnvironment.new()
@@ -42,7 +43,7 @@ func _ready() -> void:
 	sky.sky_material = sky_mat
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
-	# Atmósfera Hytale v2.8.3: sol dorado cálido + sombras frescas azul cielo (#6B8BB8)
+	# Atmósfera Hytale v2.8.4: sol dorado cálido + sombras frescas azul cielo (#6B8BB8)
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env_res.ambient_light_color = Color("#6B8BB8")
 	env_res.ambient_light_sky_contribution = 0.72
@@ -61,19 +62,21 @@ func _ready() -> void:
 	# Niebla de profundidad suave (55% a 94% de la distancia de renderizado)
 	env_res.fog_enabled = true
 	env_res.fog_mode = Environment.FOG_MODE_DEPTH
+	RenderingServer.directional_shadow_atlas_set_size(1024, true)
 	var init_max: float = maxf(32.0, float(GameState.view_distance_chunks) * float(VoxelWorld.CS))
-	env_res.fog_depth_begin = maxf(16.0, init_max * 0.55)
+	env_res.fog_depth_begin = maxf(14.0, init_max * 0.45)
 	env_res.fog_depth_end = maxf(env_res.fog_depth_begin + 10.0, init_max * 0.94)
-	env_res.fog_sky_affect = 0.85
+	env_res.fog_sky_affect = 0.88
 	world_env.environment = env_res
 	add_child(world_env)
 
 	sun_light = DirectionalLight3D.new()
 	sun_light.light_color = Color("#FFF3D6")
 	sun_light.shadow_enabled = GameState.shadows_enabled
-	sun_light.shadow_blur = 2.0
-	sun_light.shadow_opacity = 0.50
-	sun_light.directional_shadow_max_distance = 48.0
+	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun_light.shadow_blur = 1.5
+	sun_light.shadow_opacity = 0.48
+	sun_light.directional_shadow_max_distance = 36.0
 	add_child(sun_light)
 
 	sun_mesh = _make_celestial(Vector3(4.2, 4.2, 4.2), Color("#FFE48F"))
@@ -234,11 +237,21 @@ func _process(delta: float) -> void:
 	var day_f: float = clampf((sun_y + 0.18) * 1.4, 0.0, 1.0)
 	var sunset_f: float = clampf(1.0 - absf(sun_y) * 4.0, 0.0, 1.0)
 
-	# Iluminación Hytale cálido/frío: sol dorado (#FFF3D6), atardecer rasante (#FFB06A), luna azul-plata (#94BCEB)
+	# Detección de cueva / interior (Y < 24 o techo sólido encima) para ambiente oscuro donde las antorchas brillan
+	var in_cave: bool = (center.y < 23.5)
+	if not in_cave and world_ref != null and center.y < 36.0:
+		in_cave = world_ref.is_under_roof(center)
+	_cave_dim = lerpf(_cave_dim, 1.0 if in_cave else 0.0, minf(1.0, delta * 2.8))
+
+	# Calibración móvil de Sombras ON (1024px, 36m, exposición 0.94) sin quemar el pasto ni hundir FPS
 	sun_light.shadow_enabled = GameState.shadows_enabled
+	sun_light.directional_shadow_max_distance = 36.0
+	env_res.tonemap_exposure = 0.94 if GameState.shadows_enabled else 1.03
 	sun_light.rotation = Vector3(-ang, 0.45, 0.0)
 	var rain_dim: float = lerpf(1.0, 0.65, rain_intensity)
-	sun_light.light_energy = lerpf(0.24, 0.94, day_f) * rain_dim
+	var sh_energy_mult: float = 0.86 if GameState.shadows_enabled else 0.96
+	var base_sun_e: float = lerpf(0.24, 0.92, day_f) * rain_dim * sh_energy_mult
+	sun_light.light_energy = lerpf(base_sun_e, 0.04, _cave_dim)
 	var day_sun_col: Color = Color("#FFB06A").lerp(Color("#FFF3D6"), clampf(day_f * 1.15 - sunset_f * 0.55, 0.0, 1.0))
 	sun_light.light_color = Color("#94BCEB").lerp(day_sun_col, clampf(day_f * 1.35 + sunset_f * 0.55, 0.0, 1.0))
 
@@ -270,11 +283,14 @@ func _process(delta: float) -> void:
 	env_res.fog_light_color = hor_col
 	var max_dist: float = maxf(32.0, float(GameState.view_distance_chunks) * float(VoxelWorld.CS))
 	var rain_pull: float = rain_intensity * 6.0
-	env_res.fog_depth_begin = maxf(16.0, max_dist * 0.55 - rain_pull)
+	env_res.fog_depth_begin = maxf(14.0, max_dist * 0.45 - rain_pull)
 	env_res.fog_depth_end = maxf(env_res.fog_depth_begin + 10.0, max_dist * 0.94 - rain_pull)
-	# Sombras frescas azuladas de día (#6B8BB8) e índigo legible de noche (nunca negro plano)
-	env_res.ambient_light_color = Color("#34508A").lerp(Color("#6B8BB8"), day_f)
-	env_res.ambient_light_energy = maxf(0.30, lerpf(0.32, 0.78, day_f) * lerpf(1.0, 0.93, rain_intensity))
+	# Sombras frescas azuladas de día (#6B8BB8), índigo legible de noche y penumbra real en cuevas
+	var surf_amb_col: Color = Color("#34508A").lerp(Color("#6B8BB8"), day_f)
+	env_res.ambient_light_color = surf_amb_col.lerp(Color("#1A2438"), _cave_dim)
+	var surf_amb_e: float = maxf(0.30, lerpf(0.32, 0.76, day_f) * lerpf(1.0, 0.93, rain_intensity))
+	env_res.ambient_light_energy = lerpf(surf_amb_e, 0.11, _cave_dim)
+	env_res.ambient_light_sky_contribution = lerpf(0.72, 0.12, _cave_dim)
 
 	var sun_dir: Vector3 = Vector3(cos(ang), sin(ang), 0.25).normalized()
 	if sun_mesh != null:

@@ -162,8 +162,9 @@ func _ready() -> void:
 	_build_hp_bar(cap.height + 0.45)
 	if mob_type == "orange_cat":
 		_cat_gift_cd = randf_range(90.0, 150.0)
-		_build_name_tag("Tomate", 0.94)
-		_build_alert_lbl(1.22)
+		if not decorative_mode:
+			_build_name_tag("Tomate", 0.66)
+			_build_alert_lbl(0.88)
 
 	var glb_path: String = "res://assets/models/%s.glb" % mob_type
 	if ResourceLoader.exists(glb_path):
@@ -750,15 +751,19 @@ func _physics_process(delta: float) -> void:
 	var spd: float = 0.0
 
 	if decorative_mode:
-		_tick_wander()
-		if state == FSM.PATROL:
-			wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
-			spd = move_speed * 0.65
-		if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 6.5:
-			var back: Vector3 = herd_anchor - global_position
-			back.y = 0.0
-			wish_dir = back.normalized()
-			spd = move_speed * 0.7
+		if is_sitting:
+			wish_dir = Vector3.ZERO
+			spd = 0.0
+		else:
+			_tick_wander()
+			if state == FSM.PATROL:
+				wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
+				spd = move_speed * 0.45
+			if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 2.2:
+				var back: Vector3 = herd_anchor - global_position
+				back.y = 0.0
+				wish_dir = back.normalized()
+				spd = move_speed * 0.55
 	else:
 		if player_ref == null or not is_instance_valid(player_ref):
 			player_ref = get_tree().get_first_node_in_group("player") as PlayerController

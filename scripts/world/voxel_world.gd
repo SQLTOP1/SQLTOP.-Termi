@@ -98,6 +98,9 @@ var light_fx_nodes: Dictionary = {} # "x,y,z" -> Node3D
 const MAX_CHUNK_UPLOADS_PER_FRAME: int = 2
 const MAX_DYNAMIC_LIGHTS: int = 4
 var _dirty_rebuild_queue: Array[Vector2i] = []
+var _leaf_decay_queue: Array[Vector3i] = []
+var _leaf_decay_set: Dictionary = {}
+var _leaf_decay_t: float = 0.5
 var _torch_light_pool: Array[OmniLight3D] = []
 var _light_pool_t: float = 0.0
 var _light_sources: Dictionary = {} # "x,y,z" -> Dictionary {pos, col, rng, eng}
@@ -453,6 +456,13 @@ func _process(delta: float) -> void:
 		var ang: float = GameState.time_of_day * TAU
 		var day_f: float = clampf((sin(ang) + 0.18) * 1.4, 0.0, 1.0)
 		foliage_mat.set_shader_parameter("day_tint", Color(0.46, 0.58, 0.78, 1.0).lerp(Color(1.0, 0.98, 0.92, 1.0), day_f))
+
+	# 0. Decaimiento lento y gradual de hojas huérfanas estilo Minecraft (máx. 2 hojas cada 0.5s)
+	if not _leaf_decay_queue.is_empty():
+		_leaf_decay_t -= delta
+		if _leaf_decay_t <= 0.0:
+			_leaf_decay_t = 0.5
+			_process_leaf_decay_tick()
 
 	# 1. Subir máximo MAX_CHUNK_UPLOADS_PER_FRAME (2) chunks por frame entre vecinos sucios y WorkerThreadPool (60 FPS sin congelamientos)
 	var uploads_left: int = MAX_CHUNK_UPLOADS_PER_FRAME
@@ -1129,13 +1139,13 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 				elif biome == Biome.AUTUMN:
 					if x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3 and r_tree < 0.022:
 						_place_leaf_tree(data, x, h + 1, z, B.AUTUMN_LEAVES)
-					elif r_tree > 0.76:
+					elif r_tree > 0.85:
 						var p_tile: int = int(_hash2(wx + 3, wz + 5) * 4.0) % 4
 						plants.append([Vector3(float(wx) + 0.5, float(h + 1), float(wz) + 0.5), p_tile, 0.72])
 				else: # MEADOW
 					if x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3 and r_tree < 0.016 and (wx < 5 or wx > 12 or wz < 5 or wz > 12):
 						_place_leaf_tree(data, x, h + 1, z, B.LEAVES)
-					elif r_tree > 0.72:
+					elif r_tree > 0.86:
 						var p_tile: int = int(_hash2(wx + 3, wz + 5) * 8.0) % 8
 						plants.append([Vector3(float(wx) + 0.5, float(h + 1), float(wz) + 0.5), p_tile, 0.76])
 
@@ -1875,20 +1885,28 @@ func _push_quad(verts: PackedVector3Array, norms: PackedVector3Array, uvs: Packe
 		c1 = Color(clampf(s1 * (1.0 + v1 * 0.06), 0.0, 1.12), clampf(s1 * (1.0 + v1 * 0.045), 0.0, 1.12), clampf(s1 * (1.0 - v1 * 0.045), 0.0, 1.12), 1.0)
 		c2 = Color(clampf(s2 * (1.0 + v2 * 0.06), 0.0, 1.12), clampf(s2 * (1.0 + v2 * 0.045), 0.0, 1.12), clampf(s2 * (1.0 - v2 * 0.045), 0.0, 1.12), 1.0)
 		c3 = Color(clampf(s3 * (1.0 + v3 * 0.06), 0.0, 1.12), clampf(s3 * (1.0 + v3 * 0.045), 0.0, 1.12), clampf(s3 * (1.0 - v3 * 0.045), 0.0, 1.12), 1.0)
+	# Micro-solapamiento de 0.0006 en el plano del quad para sellar grietas blancas de 1px entre chunks/túneles
+	var u_dir: Vector3 = (p1 - p0).normalized()
+	var v_dir: Vector3 = (p3 - p0).normalized()
+	var eps: float = 0.0006
+	var rp0: Vector3 = p0 - u_dir * eps - v_dir * eps
+	var rp1: Vector3 = p1 + u_dir * eps - v_dir * eps
+	var rp2: Vector3 = p2 + u_dir * eps + v_dir * eps
+	var rp3: Vector3 = p3 - u_dir * eps + v_dir * eps
 	var uv0 := Vector2(0.0, h_span)
 	var uv1 := Vector2(w_span, h_span)
 	var uv2 := Vector2(w_span, 0.0)
 	var uv3 := Vector2(0.0, 0.0)
 	if d0 + d2 > d1 + d3:
-		verts.append(p1); verts.append(p0); verts.append(p3)
-		verts.append(p1); verts.append(p3); verts.append(p2)
+		verts.append(rp1); verts.append(rp0); verts.append(rp3)
+		verts.append(rp1); verts.append(rp3); verts.append(rp2)
 		cols.append(c1); cols.append(c0); cols.append(c3)
 		cols.append(c1); cols.append(c3); cols.append(c2)
 		uvs.append(uv1); uvs.append(uv0); uvs.append(uv3)
 		uvs.append(uv1); uvs.append(uv3); uvs.append(uv2)
 	else:
-		verts.append(p0); verts.append(p2); verts.append(p1)
-		verts.append(p0); verts.append(p3); verts.append(p2)
+		verts.append(rp0); verts.append(rp2); verts.append(rp1)
+		verts.append(rp0); verts.append(rp3); verts.append(rp2)
 		cols.append(c0); cols.append(c2); cols.append(c1)
 		cols.append(c0); cols.append(c3); cols.append(c2)
 		uvs.append(uv0); uvs.append(uv2); uvs.append(uv1)
@@ -2195,6 +2213,7 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 	if new_a == B.AIR:
 		break_plant_above(pos, null)
 		_break_supported_torches(pos)
+		_break_supported_above_voxels(pos)
 
 	# Reconstruir inmediatamente solo el chunk editado; distribuir vecinos de borde en la cola por frame (cero tirones)
 	_rebuild_chunk_sync(c)
@@ -2421,54 +2440,89 @@ func _break_supported_torches(removed_cell: Vector3i) -> void:
 			var drop_id: int = 56 if na == B.PRISM_TORCH else 55
 			spawn_drop(drop_id, 1, Vector3(float(nc.x) + 0.5, float(nc.y) + 0.35, float(nc.z) + 0.5), null)
 
-func chop_tree_timber(start_cell: Vector3i, p: PlayerController, _axe_spd: float = 1.0) -> void:
-	# Tala completa de árboles orgánicos Hytale (raíces, tronco, ramas laterales y hojas/lianas colgantes sin bloques flotando)
-	var queue: Array[Vector3i] = [
-		start_cell + Vector3i(0, 1, 0),
-		start_cell + Vector3i(1, 0, 0),
-		start_cell + Vector3i(-1, 0, 0),
-		start_cell + Vector3i(0, 0, 1),
-		start_cell + Vector3i(0, 0, -1),
-		start_cell + Vector3i(0, -1, 0)
-	]
-	var visited: Dictionary = { start_cell: true }
-	var felled_logs: Array[Vector3i] = [start_cell]
-	var felled: int = 0
-	while not queue.is_empty() and felled < 42:
-		var cur: Vector3i = queue.pop_front()
-		if visited.has(cur) or cur.y <= 1 or cur.y >= CH:
+func is_under_roof(pos: Vector3) -> bool:
+	var ix: int = floori(pos.x)
+	var iz: int = floori(pos.z)
+	var start_y: int = clampi(floori(pos.y) + 2, 2, CH - 1)
+	for y in range(start_y, CH):
+		var a: int = un_a(get_voxel(Vector3i(ix, y, iz)))
+		if a != B.AIR and a != B.WATER and a != B.LEAVES and a != B.AUTUMN_LEAVES and a != B.PINE_LEAVES and a != B.GLASS and a != B.TORCH and a != B.PRISM_TORCH:
+			return true
+	return false
+
+func _break_supported_above_voxels(removed_cell: Vector3i) -> void:
+	var above: Vector3i = removed_cell + Vector3i(0, 1, 0)
+	if above.y >= CH:
+		return
+	var aa: int = un_a(get_voxel(above))
+	if aa == B.GLOW_SHROOM or aa == B.PRISM or aa == B.CACTUS:
+		set_voxel(above, 0, true)
+		var dp := Vector3(float(above.x) + 0.5, float(above.y) + 0.35, float(above.z) + 0.5)
+		var drop_id: int = 39 if aa == B.GLOW_SHROOM else (8 if aa == B.PRISM else 38)
+		spawn_block_particles(dp, TexFactory.get_item_color(drop_id), 6)
+		spawn_drop(drop_id, 1, dp, null)
+
+func _is_leaf_block(a: int) -> bool:
+	return a == B.LEAVES or a == B.AUTUMN_LEAVES or a == B.PINE_LEAVES
+
+func _has_nearby_log(pos: Vector3i, radius: int = 4) -> bool:
+	for dy in range(-radius, radius + 1):
+		var ny: int = pos.y + dy
+		if ny <= 1 or ny >= CH:
 			continue
-		visited[cur] = true
-		if un_a(get_voxel(cur)) == B.LOG:
-			set_voxel(cur, 0, true)
-			felled += 1
-			felled_logs.append(cur)
-			var bp: Vector3 = Vector3(float(cur.x) + 0.5, float(cur.y) + 0.5, float(cur.z) + 0.5)
-			spawn_block_particles(bp, Color("#7A5232"), 5)
-			if not GameState.creative_mode and p != null:
-				spawn_drop(B.LOG, 1, bp, p)
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					for dz in range(-1, 2):
-						if dx == 0 and dy == 0 and dz == 0:
-							continue
-						var nxt := Vector3i(cur.x + dx, cur.y + dy, cur.z + dz)
-						if not visited.has(nxt) and abs(nxt.x - start_cell.x) <= 3 and abs(nxt.z - start_cell.z) <= 3:
-							queue.append(nxt)
-	# Limpiar copa redondeada y lianas colgantes conectadas (radio ampliado)
-	var leaf_cleared: Dictionary = {}
-	for lpos: Vector3i in felled_logs:
-		for dy in range(-2, 5):
-			for dx in range(-3, 4):
-				for dz in range(-3, 4):
-					var lc := Vector3i(lpos.x + dx, lpos.y + dy, lpos.z + dz)
-					if leaf_cleared.has(lc) or lc.y <= 1 or lc.y >= CH:
-						continue
-					var la: int = un_a(get_voxel(lc))
-					if la == B.LEAVES or la == B.AUTUMN_LEAVES or la == B.PINE_LEAVES:
-						leaf_cleared[lc] = true
-						set_voxel(lc, 0, true)
-						if not GameState.creative_mode and p != null and randf() < 0.08:
-							spawn_drop(23, 1, Vector3(float(lc.x) + 0.5, float(lc.y) + 0.5, float(lc.z) + 0.5), p)
-	if felled > 0:
-		GameState.play_sfx("timber")
+		for dx in range(-radius, radius + 1):
+			for dz in range(-radius, radius + 1):
+				if abs(dx) + abs(dy) + abs(dz) > radius + 2:
+					continue
+				if un_a(get_voxel(Vector3i(pos.x + dx, ny, pos.z + dz))) == B.LOG:
+					return true
+	return false
+
+func queue_leaf_decay_around(origin: Vector3i) -> void:
+	# Encola hojas huérfanas (sin tronco a <=4 bloques) para decaimiento lento estilo Minecraft (cero tirones)
+	for dy in range(-1, 7):
+		var ny: int = origin.y + dy
+		if ny <= 1 or ny >= CH:
+			continue
+		for dx in range(-4, 5):
+			for dz in range(-4, 5):
+				var lc := Vector3i(origin.x + dx, ny, origin.z + dz)
+				if _leaf_decay_set.has(lc):
+					continue
+				if _is_leaf_block(un_a(get_voxel(lc))) and not _has_nearby_log(lc, 4):
+					_leaf_decay_set[lc] = true
+					_leaf_decay_queue.append(lc)
+
+func _process_leaf_decay_tick() -> void:
+	var processed: int = 0
+	var touched_chunks: Dictionary = {}
+	while processed < 2 and not _leaf_decay_queue.is_empty():
+		var lc: Vector3i = _leaf_decay_queue.pop_front()
+		_leaf_decay_set.erase(lc)
+		var a: int = un_a(get_voxel(lc))
+		if not _is_leaf_block(a):
+			continue
+		if _has_nearby_log(lc, 4):
+			continue
+		var c := Vector2i(floori(float(lc.x) / float(CS)), floori(float(lc.z) / float(CS)))
+		if not chunks.has(c):
+			continue
+		var lx: int = lc.x - c.x * CS
+		var lz: int = lc.z - c.y * CS
+		var ch: Dictionary = chunks[c]
+		var data: PackedInt32Array = ch["data"]
+		data[_idx(lx, lc.y, lz)] = 0
+		world_edits["%d,%d,%d" % [lc.x, lc.y, lc.z]] = 0
+		touched_chunks[c] = true
+		if lx == 0: touched_chunks[Vector2i(c.x - 1, c.y)] = true
+		elif lx == CS - 1: touched_chunks[Vector2i(c.x + 1, c.y)] = true
+		if lz == 0: touched_chunks[Vector2i(c.x, c.y - 1)] = true
+		elif lz == CS - 1: touched_chunks[Vector2i(c.x, c.y + 1)] = true
+		var bp := Vector3(float(lc.x) + 0.5, float(lc.y) + 0.5, float(lc.z) + 0.5)
+		var p_col: Color = Color("#D4762A") if a == B.AUTUMN_LEAVES else (Color("#245238") if a == B.PINE_LEAVES else Color("#4C8A3C"))
+		spawn_block_particles(bp, p_col, 4)
+		if not GameState.creative_mode and randf() < 0.12:
+			spawn_drop(23, 1, bp, null)
+		processed += 1
+	for tc_raw in touched_chunks.keys():
+		_enqueue_dirty_chunk(tc_raw as Vector2i)

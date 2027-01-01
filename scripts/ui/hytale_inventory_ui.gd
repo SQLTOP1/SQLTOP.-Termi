@@ -755,8 +755,8 @@ func _create_equip_slot_btn(placeholder: String, sz: int, show_eye: bool) -> But
 	hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 9)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.64, 0.76, 0.55))
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98, 0.90))
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(hint)
 
@@ -1382,6 +1382,63 @@ func _rebuild_3d_craft_preview(item_id: int) -> void:
 			_craft_item_pivot.add_child(sr_b)
 		return
 
+	# 7b. Botas de Viento (149): botas esmeralda-doradas con alas blancas esculpidas en 3D
+	if item_id == 149:
+		var emerald := Color("#2EC48A")
+		var gold := Color("#F4C858")
+		var wing := Color("#F6FAFF")
+		var sole := Color("#1E362E")
+		for side_x in [-0.17, 0.17]:
+			var sx: float = float(side_x)
+			var sgn: float = -1.0 if sx < 0.0 else 1.0
+			var boot := _mk_box(Vector3(0.22, 0.36, 0.30), emerald, 0.32)
+			boot.position = Vector3(sx, -0.02, 0.0)
+			_craft_item_pivot.add_child(boot)
+			var cuff := _mk_box(Vector3(0.25, 0.08, 0.32), gold, 0.25)
+			cuff.position = Vector3(sx, 0.14, 0.0)
+			_craft_item_pivot.add_child(cuff)
+			var bs := _mk_box(Vector3(0.24, 0.07, 0.33), sole, 0.65)
+			bs.position = Vector3(sx, -0.20, 0.01)
+			_craft_item_pivot.add_child(bs)
+			var w1 := _mk_box(Vector3(0.06, 0.22, 0.26), wing, 0.28)
+			w1.position = Vector3(sx + sgn * 0.15, 0.08, -0.08)
+			w1.rotation_degrees = Vector3(18.0, 0.0, -sgn * 22.0)
+			_craft_item_pivot.add_child(w1)
+			var w2 := _mk_box(Vector3(0.05, 0.14, 0.20), Color("#D4F4FF"), 0.25)
+			w2.position = Vector3(sx + sgn * 0.20, 0.18, -0.14)
+			w2.rotation_degrees = Vector3(26.0, 0.0, -sgn * 30.0)
+			_craft_item_pivot.add_child(w2)
+		return
+
+	# 7c. Amuleto Aéreo (150): medallón dorado con núcleo celeste brillante y alas finas
+	if item_id == 150:
+		var gold_a := Color("#F4C858")
+		var gold_d := Color("#B88928")
+		var gem := _mk_emissive_box(Vector3(0.26, 0.32, 0.14), Color("#6CEEFF"), 1.35)
+		gem.rotation_degrees = Vector3(0.0, 0.0, 45.0)
+		_craft_item_pivot.add_child(gem)
+		var rim_t := _mk_box(Vector3(0.42, 0.08, 0.18), gold_a, 0.22)
+		rim_t.position = Vector3(0.0, 0.24, 0.0)
+		_craft_item_pivot.add_child(rim_t)
+		var rim_b := _mk_box(Vector3(0.42, 0.08, 0.18), gold_a, 0.22)
+		rim_b.position = Vector3(0.0, -0.24, 0.0)
+		_craft_item_pivot.add_child(rim_b)
+		var rim_l := _mk_box(Vector3(0.08, 0.44, 0.18), gold_a, 0.22)
+		rim_l.position = Vector3(-0.21, 0.0, 0.0)
+		_craft_item_pivot.add_child(rim_l)
+		var rim_r := _mk_box(Vector3(0.08, 0.44, 0.18), gold_a, 0.22)
+		rim_r.position = Vector3(0.21, 0.0, 0.0)
+		_craft_item_pivot.add_child(rim_r)
+		var chain_l := _mk_box(Vector3(0.05, 0.24, 0.05), gold_d, 0.30)
+		chain_l.position = Vector3(-0.10, 0.36, 0.0)
+		chain_l.rotation_degrees = Vector3(0.0, 0.0, -24.0)
+		_craft_item_pivot.add_child(chain_l)
+		var chain_r := _mk_box(Vector3(0.05, 0.24, 0.05), gold_d, 0.30)
+		chain_r.position = Vector3(0.10, 0.36, 0.0)
+		chain_r.rotation_degrees = Vector3(0.0, 0.0, 24.0)
+		_craft_item_pivot.add_child(chain_r)
+		return
+
 	# 8. Bloque / Estación / Ítem genérico 3D con la textura real del ítem en todas sus caras
 	var cube := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -1809,7 +1866,7 @@ func _refresh_crafting() -> void:
 		rb.custom_minimum_size = Vector2(56, 56)
 		rb.clip_contents = true
 		var b_col: Color = COL_GOLD if is_sel else (Color("#3C4D63") if can_c else Color(0.14, 0.19, 0.26, 0.72))
-		var bg_c: Color = Color("#1F3046") if is_sel else COL_SLOT_DARK
+		var bg_c: Color = Color("#243A54") if is_sel else (Color("#172638") if can_c else COL_SLOT_DARK)
 		rb.add_theme_stylebox_override("normal", _make_box(bg_c, b_col, 2 if is_sel else 1, 4))
 
 		var ico := TextureRect.new()
@@ -1822,7 +1879,7 @@ func _refresh_crafting() -> void:
 		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ico.texture = TexFactory.get_item_icon(out_id)
-		ico.modulate = Color.WHITE if can_c else Color(0.40, 0.44, 0.52, 0.72)
+		ico.modulate = Color(1.08, 1.08, 1.08, 1.0) if can_c else Color(0.62, 0.68, 0.76, 0.86)
 		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rb.add_child(ico)
 
@@ -1913,9 +1970,20 @@ func _set_craft_buttons_state(max_n: int) -> void:
 	_btn_craft_1.disabled = not can1
 	_btn_craft_5.disabled = not can5
 	_btn_craft_all.disabled = not can1
-	_btn_craft_1.add_theme_stylebox_override("normal", _make_box(COL_BTN_STEEL if can1 else COL_BTN_DISABLED, COL_GOLD if can1 else COL_BORDER, 1, 4))
-	_btn_craft_5.add_theme_stylebox_override("normal", _make_box(COL_BTN_STEEL if can5 else COL_BTN_DISABLED, COL_BORDER, 1, 4))
-	_btn_craft_all.add_theme_stylebox_override("normal", _make_box(COL_BTN_STEEL if can1 else COL_BTN_DISABLED, COL_BORDER, 1, 4))
+	var act_bg := Color("#2B8A5E")
+	var act_hov := Color("#36A370")
+	var act_bdr := Color("#F4C858")
+	var dis_bg := Color("#232B36")
+	var dis_bdr := Color("#3A4656")
+	_btn_craft_1.add_theme_stylebox_override("normal", _make_box(act_bg if can1 else dis_bg, act_bdr if can1 else dis_bdr, 2 if can1 else 1, 5))
+	_btn_craft_1.add_theme_stylebox_override("hover", _make_box(act_hov if can1 else dis_bg, act_bdr if can1 else dis_bdr, 2 if can1 else 1, 5))
+	_btn_craft_1.add_theme_stylebox_override("disabled", _make_box(dis_bg, dis_bdr, 1, 5))
+	_btn_craft_1.add_theme_color_override("font_color", Color("#FFFDF6") if can1 else Color("#7A8696"))
+	_btn_craft_1.add_theme_color_override("font_disabled_color", Color("#6B7787"))
+	_btn_craft_5.add_theme_stylebox_override("normal", _make_box(Color("#2D5670") if can5 else dis_bg, act_bdr if can5 else dis_bdr, 1, 4))
+	_btn_craft_5.add_theme_stylebox_override("disabled", _make_box(dis_bg, dis_bdr, 1, 4))
+	_btn_craft_all.add_theme_stylebox_override("normal", _make_box(Color("#2D5670") if can1 else dis_bg, act_bdr if can1 else dis_bdr, 1, 4))
+	_btn_craft_all.add_theme_stylebox_override("disabled", _make_box(dis_bg, dis_bdr, 1, 4))
 
 func _do_craft_selected(times: int) -> void:
 	if player == null or _selected_recipe_idx < 0 or _selected_recipe_idx >= _recipes.size():

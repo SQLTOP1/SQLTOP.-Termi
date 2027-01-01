@@ -236,10 +236,10 @@ func _spawn_menu_diorama() -> void:
 	_world.set_voxel(Vector3i(12, gy + 1, 6), VoxelWorld.pack_v(VoxelWorld.B.LANTERN_BLK, 0, VoxelWorld.Shape.FULL), false)
 	_world.set_voxel(Vector3i(6, gy, 6), VoxelWorld.pack_v(VoxelWorld.B.CRAFT_TABLE, 0, VoxelWorld.Shape.FULL), false)
 
-	# Fauna ambiental de fondo (ciervo y oveja pastando)
+	# Fauna ambiental de fondo en zona segura (nunca sobre la lámpara ni frente a la cámara)
 	var bg_mobs: Array = [
-		["deer", Vector3(5.2, float(gy), 4.8)],
-		["sheep", Vector3(13.2, float(gy), 4.6)]
+		["deer", Vector3(4.2, float(gy), 2.8)],
+		["sheep", Vector3(14.8, float(gy), 2.6)]
 	]
 	for entry_raw in bg_mobs:
 		var entry: Array = entry_raw
@@ -247,10 +247,11 @@ func _spawn_menu_diorama() -> void:
 		mob.mob_type = str(entry[0])
 		mob.world_ref = _world
 		mob.decorative_mode = true
-		mob.herd_anchor = Vector3(8.5, float(gy), 6.0)
-		add_child(mob)
 		var sp: Vector3 = entry[1]
-		mob.global_position = Vector3(sp.x, _world.get_ground_y(sp.x, sp.z), sp.z)
+		var mgy: float = _world.get_ground_y(sp.x, sp.z)
+		mob.herd_anchor = Vector3(sp.x, mgy, sp.z)
+		add_child(mob)
+		mob.global_position = Vector3(sp.x, mgy, sp.z)
 
 func _process(delta: float) -> void:
 	_anim_t += delta
@@ -384,11 +385,11 @@ func _build_menu_ui() -> void:
 	)
 	_set_menu_highlight("mundos")
 
-	# Píldora compacta azul-pizarra con borde dorado fino en esquina superior derecha: icon.png + SQLTOP · v2.8.3
+	# Píldora compacta azul-pizarra con borde dorado fino en esquina superior derecha: icon.png + SQLTOP · v2.8.4
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	badge.offset_left = -216; badge.offset_right = -24
-	badge.offset_top = 18; badge.offset_bottom = 58
+	badge.offset_left = -232; badge.offset_right = -32
+	badge.offset_top = 24; badge.offset_bottom = 64
 	var bsb := StyleBoxFlat.new()
 	bsb.bg_color = Color(0.068, 0.104, 0.156, 0.88)
 	bsb.border_color = COL_GOLD
@@ -413,7 +414,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.8.3"
+	b_lbl.text = "SQLTOP · v2.8.4"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F4ECE0"))
 	bh.add_child(b_lbl)
@@ -549,11 +550,11 @@ func _build_play_modal(root: Control) -> void:
 	# --- CREAR NUEVO MUNDO ---
 	var create_box := PanelContainer.new()
 	var csb := StyleBoxFlat.new()
-	csb.bg_color = Color(0.09, 0.14, 0.22, 0.94)
-	csb.border_color = COL_SLATE_BORDER
+	csb.bg_color = Color(0.082, 0.125, 0.188, 0.96)
+	csb.border_color = Color(0.84, 0.72, 0.36, 0.55)
 	csb.set_border_width_all(1)
 	csb.set_corner_radius_all(10)
-	csb.set_content_margin_all(10)
+	csb.set_content_margin_all(12)
 	create_box.add_theme_stylebox_override("panel", csb)
 	v.add_child(create_box)
 
@@ -668,11 +669,11 @@ func _refresh_worlds_list() -> void:
 
 		var row_panel := PanelContainer.new()
 		var rsb := StyleBoxFlat.new()
-		rsb.bg_color = Color(0.10, 0.14, 0.22, 0.94)
-		rsb.border_color = Color(0.24, 0.36, 0.48, 0.85)
+		rsb.bg_color = Color(0.086, 0.130, 0.194, 0.96)
+		rsb.border_color = Color(0.84, 0.72, 0.36, 0.48)
 		rsb.set_border_width_all(1)
 		rsb.set_corner_radius_all(8)
-		rsb.set_content_margin_all(8)
+		rsb.set_content_margin_all(9)
 		row_panel.add_theme_stylebox_override("panel", rsb)
 		_worlds_list_vb.add_child(row_panel)
 

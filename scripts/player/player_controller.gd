@@ -86,6 +86,9 @@ var _mine_need: float = 1.0
 var _mine_tick: float = 0.0
 var _mine_can_drop: bool = true
 var _mine_req_tier: int = 0
+var _mine_blocked: bool = false
+var _mine_bounce_cd: float = 0.0
+var _mine_warned_cell: Vector3i = Vector3i(-999, -999, -999)
 var _step_timer: float = 0.0
 var _save_timer: float = 0.0
 var _look_touch_id: int = -1
@@ -1299,6 +1302,8 @@ func _update_mining(delta: float) -> void:
 		_mine_cell = cell
 		_mine_prog = 0.0
 		_mine_can_drop = true
+		_mine_blocked = false
+		_mine_bounce_cd = 0.0
 		_mine_req_tier = 0
 		if GameState.creative_mode:
 			_mine_need = 0.08
@@ -1319,13 +1324,28 @@ func _update_mining(delta: float) -> void:
 				var cur_tier: int = _get_pick_tier(sel_id) if has_item else 0
 				if cur_tier < req_tier:
 					_mine_can_drop = false
-					_mine_need = maxf(1.2, hard * 3.5)
-					emit_signal("notify_corner", "Requiere Pico de %s o superior" % _tier_name(req_tier))
+					_mine_blocked = true
+					_mine_need = 999.0
 				else:
 					mult = _get_pick_speed(sel_id) if has_item else 1.0
 					_mine_need = maxf(0.20, hard / (mult * get_rpg_mine_mult()))
 			else:
 				_mine_need = maxf(0.20, hard)
+
+	if _mine_blocked:
+		if crack_overlay != null:
+			crack_overlay.visible = false
+		emit_signal("mining_progress", 0.0)
+		_mine_bounce_cd -= delta
+		if _mine_bounce_cd <= 0.0:
+			_mine_bounce_cd = 0.60
+			if fp_hand != null:
+				fp_hand.trigger_swing()
+			GameState.play_sfx("hit")
+			if _mine_warned_cell != cell:
+				_mine_warned_cell = cell
+				emit_signal("notify_corner", "Requiere Pico de %s o superior" % _tier_name(_mine_req_tier))
+		return
 
 	_mine_prog += delta
 	_mine_tick -= delta
@@ -1366,11 +1386,10 @@ func _update_mining(delta: float) -> void:
 			hunger = maxf(0.0, hunger - 0.42)
 			emit_signal("vitals_changed", hp, hunger)
 
-		# Tala realista (Timber) acelerada según tier del hacha
+		# Tala estilo Minecraft (solo rompe el tronco picado + decaimiento lento de hojas huérfanas sin freeze)
 		if id == VoxelWorld.B.LOG:
 			advance_mission(1)
-			var axe_spd: float = _get_axe_speed(sel_id) if has_item else 1.0
-			world.chop_tree_timber(cell, self, axe_spd)
+			world.queue_leaf_decay_around(cell)
 
 		_mine_prog = 0.0
 		_mine_cell = Vector3i(-999, -999, -999)

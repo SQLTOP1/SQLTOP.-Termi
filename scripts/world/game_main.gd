@@ -6,18 +6,20 @@ var _player: PlayerController = null
 var _world: VoxelWorld = null
 var _boot_layer: CanvasLayer = null
 var _boot_bg: ColorRect = null
+var _boot_bar: ProgressBar = null
+var _boot_pct: float = 18.0
 var _boot_ready: bool = false
 var _ambient_t: float = 0.0
 
 func _ready() -> void:
 	_boot_layer = CanvasLayer.new()
-	_boot_layer.layer = 20
+	_boot_layer.layer = 100
 	add_child(_boot_layer)
 
 	_boot_bg = ColorRect.new()
 	_boot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_boot_bg.color = Color(0.06, 0.09, 0.16, 0.92)
-	_boot_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boot_bg.color = Color("#0D1522")
+	_boot_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	_boot_layer.add_child(_boot_bg)
 
 	var center := CenterContainer.new()
@@ -25,11 +27,35 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boot_bg.add_child(center)
 
+	var bvb := VBoxContainer.new()
+	bvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bvb.add_theme_constant_override("separation", 14)
+	center.add_child(bvb)
+
 	var lbl := Label.new()
 	lbl.text = "TERRALUM · Preparando mundo..."
-	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 22)
 	lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
-	center.add_child(lbl)
+	bvb.add_child(lbl)
+
+	_boot_bar = ProgressBar.new()
+	_boot_bar.custom_minimum_size = Vector2(300, 14)
+	_boot_bar.min_value = 0.0
+	_boot_bar.max_value = 100.0
+	_boot_bar.value = 18.0
+	_boot_bar.show_percentage = false
+	var bb_bg := StyleBoxFlat.new()
+	bb_bg.bg_color = Color(0.09, 0.14, 0.22, 1.0)
+	bb_bg.border_color = Color("#E5C267")
+	bb_bg.set_border_width_all(2)
+	bb_bg.set_corner_radius_all(7)
+	_boot_bar.add_theme_stylebox_override("background", bb_bg)
+	var bb_f := StyleBoxFlat.new()
+	bb_f.bg_color = Color("#E5C267")
+	bb_f.set_corner_radius_all(5)
+	_boot_bar.add_theme_stylebox_override("fill", bb_f)
+	bvb.add_child(_boot_bar)
 
 	_sky = SkyController.new()
 	add_child(_sky)
@@ -100,12 +126,21 @@ func _boot_world_deferred() -> void:
 	_boot_ready = true
 
 func _process(delta: float) -> void:
-	if _boot_ready and _boot_bg != null and _boot_layer != null:
-		_boot_bg.modulate.a = maxf(0.0, _boot_bg.modulate.a - delta * 3.5)
-		if _boot_bg.modulate.a <= 0.01:
-			_boot_layer.queue_free()
-			_boot_layer = null
-			_boot_bg = null
+	if _boot_bg != null and _boot_layer != null:
+		var chunk_ok: bool = (_boot_ready and _world != null and _world.built_chunk_count >= 1)
+		if not chunk_ok:
+			_boot_pct = minf(88.0, _boot_pct + delta * 65.0)
+			if _boot_bar != null:
+				_boot_bar.value = _boot_pct
+		else:
+			if _boot_bar != null:
+				_boot_bar.value = 100.0
+			_boot_bg.modulate.a = maxf(0.0, _boot_bg.modulate.a - delta * 3.8)
+			if _boot_bg.modulate.a <= 0.01:
+				_boot_layer.queue_free()
+				_boot_layer = null
+				_boot_bg = null
+				_boot_bar = null
 
 	# Sincronizar atmósfera sonora (noche, lluvia, fogata/horno cercano) cada 0.35s
 	if _boot_ready and _sky != null and _world != null and _player != null and is_instance_valid(_player):
@@ -125,7 +160,7 @@ func _process(delta: float) -> void:
 				var r_pull: float = _sky.rain_intensity * 6.0
 				_sky.env_res.fog_enabled = true
 				_sky.env_res.fog_mode = Environment.FOG_MODE_DEPTH
-				_sky.env_res.fog_depth_begin = maxf(16.0, max_d * 0.55 - r_pull)
+				_sky.env_res.fog_depth_begin = maxf(16.0, max_d * 0.45 - r_pull)
 				_sky.env_res.fog_depth_end = maxf(_sky.env_res.fog_depth_begin + 10.0, max_d * 0.94 - r_pull)
 				_sky.env_res.fog_light_color = _sky.horizon_color
 

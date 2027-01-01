@@ -405,16 +405,17 @@ static func get_mob_texture(key: String) -> ImageTexture:
 					var sf_col: Color = Color("#928374") if y < 18 else Color("#7B6D60")
 					c = _jitter(sf_col, 0.03, x, y, 12)
 				"cow_hide":
-					# Cuerpo marrón cálido con manchas crema amplias y legibles
-					var d1: float = Vector2(float(x) - 9.0, float(y) - 10.0).length()
-					var d2: float = Vector2(float(x) - 22.0, float(y) - 20.0).length()
-					var d3: float = Vector2(float(x) - 24.0, float(y) - 8.0).length()
-					var is_white_spot: bool = (d1 < 6.4 or d2 < 6.8 or d3 < 4.5)
-					var base_cow: Color = Color("#F8F1E3") if is_white_spot else Color("#7D5234")
-					c = _jitter(base_cow, 0.03, x, y, 15)
+					# Pelaje marrón castaño cálido con manchas crema/blancas amplias y sombreado suave
+					var d1: float = Vector2(float(x) - 8.5, float(y) - 9.5).length()
+					var d2: float = Vector2(float(x) - 22.5, float(y) - 20.5).length()
+					var d3: float = Vector2(float(x) - 24.0, float(y) - 7.5).length()
+					var is_white_spot: bool = (d1 < 6.8 or d2 < 7.2 or d3 < 4.8)
+					var base_cow: Color = Color("#FCF5E6") if is_white_spot else (Color("#945C34") if y < 18 else Color("#7D4B28"))
+					c = _jitter(base_cow, 0.025, x, y, 15)
+					c = Color(clampf(c.r + fur_streak * 0.5, 0.0, 1.0), clampf(c.g + fur_streak * 0.4, 0.0, 1.0), clampf(c.b + fur_streak * 0.3, 0.0, 1.0), 1.0)
 				"cow_face":
-					var cf_spot: bool = Vector2(float(x) - 16.0, float(y) - 10.0).length() < 4.2
-					c = _jitter(Color("#F6EFE2") if cf_spot else Color("#72492D"), 0.03, x, y, 16)
+					var cf_spot: bool = Vector2(float(x) - 16.0, float(y) - 10.0).length() < 4.8
+					c = _jitter(Color("#FCF5E6") if cf_spot else Color("#8B5530"), 0.025, x, y, 16)
 				"cow_snout":
 					c = _jitter(Color("#D8ACA8"), 0.03, x, y, 18)
 				"pig_skin":
@@ -583,7 +584,7 @@ static func get_item_icon(id: int) -> ImageTexture:
 	elif id >= 60 and id <= 68:
 		# Espadas con trazo grueso, filo luminoso y alto contraste
 		var hi_s: Color = col.lightened(0.32)
-		var mid_s: Color = col.lightened(0.08)
+		var mid_s: Color = col.lightened(0.16)
 		var sh_s: Color = col.darkened(0.24)
 		for i in range(5, 14):
 			img.set_pixel(i, 15 - i, hi_s)
@@ -599,9 +600,9 @@ static func get_item_icon(id: int) -> ImageTexture:
 			img.set_pixel(i, 15 - i, Color("#B47A46"))
 			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
 		for x in range(3, 13):
-			img.set_pixel(x, 2, col.lightened(0.30)); img.set_pixel(x, 3, col.lightened(0.08)); img.set_pixel(x, 4, col.darkened(0.22))
+			img.set_pixel(x, 2, col.lightened(0.38)); img.set_pixel(x, 3, col.lightened(0.16)); img.set_pixel(x, 4, col.darkened(0.22))
 		for y in range(3, 11):
-			img.set_pixel(11, y, col.lightened(0.26)); img.set_pixel(12, y, col.lightened(0.06)); img.set_pixel(13, y, col.darkened(0.22))
+			img.set_pixel(11, y, col.lightened(0.26)); img.set_pixel(12, y, col.lightened(0.14)); img.set_pixel(13, y, col.darkened(0.22))
 	elif id >= 80 and id <= 89 and id != 88:
 		# Hachas con mango doble y filo brillante
 		for i in range(3, 13):
@@ -609,7 +610,7 @@ static func get_item_icon(id: int) -> ImageTexture:
 			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
 		for y in range(2, 10):
 			for x in range(7, 14):
-				var ax_c: Color = col.lightened(0.30) if x >= 11 else (col.lightened(0.06) if x >= 9 else col.darkened(0.20))
+				var ax_c: Color = col.lightened(0.38) if x >= 11 else (col.lightened(0.14) if x >= 9 else col.darkened(0.20))
 				img.set_pixel(x, y, ax_c)
 	elif id >= 110 and id <= 115:
 		# Palas con trazo grueso y pala luminosa
@@ -618,7 +619,7 @@ static func get_item_icon(id: int) -> ImageTexture:
 			img.set_pixel(i + 1, 15 - i, Color("#7A4E2A"))
 		for y in range(2, 8):
 			for x in range(8, 14):
-				var sh_c: Color = col.lightened(0.30) if (x >= 11 or y <= 3) else col.lightened(0.04)
+				var sh_c: Color = col.lightened(0.38) if (x >= 11 or y <= 3) else col.lightened(0.04)
 				img.set_pixel(x, y, sh_c)
 	elif id >= 120 and id <= 125:
 		# Azadas con mango doble y hoja definida
@@ -626,7 +627,7 @@ static func get_item_icon(id: int) -> ImageTexture:
 			img.set_pixel(i, 15 - i, Color("#B47A46"))
 			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
 		for x in range(4, 13):
-			img.set_pixel(x, 2, col.lightened(0.30)); img.set_pixel(x, 3, col.lightened(0.08)); img.set_pixel(x, 4, col.darkened(0.20))
+			img.set_pixel(x, 2, col.lightened(0.38)); img.set_pixel(x, 3, col.lightened(0.16)); img.set_pixel(x, 4, col.darkened(0.20))
 		img.set_pixel(4, 5, col.lightened(0.18)); img.set_pixel(5, 5, col.darkened(0.16))
 	elif id == 126:
 		# Arco brillante y bien definido

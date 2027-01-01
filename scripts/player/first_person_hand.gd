@@ -16,7 +16,7 @@ var _base_light_energy: float = 0.0
 var _flicker_t: float = 0.0
 var active_light_range: float = 0.0
 
-const BASE_POS := Vector3(0.46, -0.38, -0.66)
+const BASE_POS := Vector3(0.34, -0.34, -0.52)
 var _equip_t: float = 0.0
 
 func _ready() -> void:
@@ -25,7 +25,7 @@ func _ready() -> void:
 	add_child(pivot)
 
 	model_root = Node3D.new()
-	model_root.scale = Vector3(1.4, 1.4, 1.4)
+	model_root.scale = Vector3(1.12, 1.12, 1.12)
 	pivot.add_child(model_root)
 
 	set_held_item(0)

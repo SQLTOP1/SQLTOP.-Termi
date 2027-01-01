@@ -62,16 +62,31 @@ func _ready() -> void:
 	_tex_rect.material = smat
 	frame.add_child(_tex_rect)
 
+	var coord_pill := PanelContainer.new()
+	coord_pill.position = Vector2(6, 176)
+	coord_pill.size = Vector2(160, 24)
+	coord_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cpsb := StyleBoxFlat.new()
+	cpsb.bg_color = Color(0.068, 0.104, 0.156, 0.76)
+	cpsb.border_color = Color(0.84, 0.72, 0.36, 0.56)
+	cpsb.set_border_width_all(1)
+	cpsb.set_corner_radius_all(8)
+	cpsb.content_margin_left = 6
+	cpsb.content_margin_right = 6
+	cpsb.content_margin_top = 2
+	cpsb.content_margin_bottom = 2
+	coord_pill.add_theme_stylebox_override("panel", cpsb)
+	add_child(coord_pill)
+
 	_coord_lbl = Label.new()
-	_coord_lbl.position = Vector2(0, 176)
-	_coord_lbl.size = Vector2(172, 24)
 	_coord_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_coord_lbl.add_theme_font_size_override("font_size", 13)
+	_coord_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_coord_lbl.add_theme_font_size_override("font_size", 12)
 	_coord_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	_coord_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.06, 0.10, 0.95))
-	_coord_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	_coord_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	_coord_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_coord_lbl)
+	coord_pill.add_child(_coord_lbl)
 
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player) or player.world == null:
