@@ -10,6 +10,7 @@ var _new_world_creative: bool = false
 var _opts_panel: PanelContainer = null
 var _guide_panel: PanelContainer = null
 var _fallback_bg: ColorRect = null
+var _title_box: Control = null
 var _title_lbl: Label = null
 var _splash_lbl: Label = null
 var _bg_faded: bool = false
@@ -142,12 +143,13 @@ func _build_menu_ui() -> void:
 	root.add_child(left_scrim)
 
 	# Título emblemático arriba-centro con relieve 3D biselado
-	var title_box := Control.new()
-	title_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	title_box.offset_top = 18
-	title_box.offset_bottom = 132
-	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(title_box)
+	_title_box = Control.new()
+	_title_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_title_box.offset_top = 18
+	_title_box.offset_bottom = 132
+	_title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_title_box)
+	var title_box: Control = _title_box
 
 	_title_lbl = Label.new()
 	_title_lbl.text = "TERRALUM"
@@ -199,7 +201,9 @@ func _build_menu_ui() -> void:
 		_close_all_modals()
 		if _play_panel != null:
 			_refresh_worlds_list()
-		_play_panel.visible = true
+			_play_panel.visible = true
+		if _title_box != null:
+			_title_box.visible = false
 	)
 	menu_col.add_child(btn_play)
 
@@ -209,6 +213,8 @@ func _build_menu_ui() -> void:
 		_close_all_modals()
 		if _opts_panel != null:
 			_opts_panel.visible = true
+		if _title_box != null:
+			_title_box.visible = false
 	)
 	menu_col.add_child(btn_opt)
 
@@ -218,10 +224,12 @@ func _build_menu_ui() -> void:
 		_close_all_modals()
 		if _guide_panel != null:
 			_guide_panel.visible = true
+		if _title_box != null:
+			_title_box.visible = false
 	)
 	menu_col.add_child(btn_guide)
 
-	# Insignia compacta SQLTOP + v2.8 en la esquina inferior derecha
+	# Insignia compacta SQLTOP + v2.8.1 en la esquina inferior derecha
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	badge.offset_left = -228; badge.offset_right = -24
@@ -250,7 +258,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.8"
+	b_lbl.text = "SQLTOP · v2.8.1"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	bh.add_child(b_lbl)
@@ -263,6 +271,7 @@ func _close_all_modals() -> void:
 	if _play_panel != null: _play_panel.visible = false
 	if _opts_panel != null: _opts_panel.visible = false
 	if _guide_panel != null: _guide_panel.visible = false
+	if _title_box != null: _title_box.visible = true
 
 func _style_modal(p: PanelContainer, border_col: Color) -> void:
 	var psb := StyleBoxFlat.new()

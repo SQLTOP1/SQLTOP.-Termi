@@ -56,7 +56,7 @@ func _ready() -> void:
 	call_deferred("_boot_world_deferred")
 
 func _boot_world_deferred() -> void:
-	if _world == null or _player == null or _sky == null:
+	if not is_inside_tree() or _world == null or not is_instance_valid(_world) or _player == null or not is_instance_valid(_player) or _sky == null or not is_instance_valid(_sky):
 		return
 
 	var loaded: bool = false
@@ -65,7 +65,15 @@ func _boot_world_deferred() -> void:
 
 	# Precargar únicamente el chunk exacto donde aparece el jugador; los demás cargan en WorkerThreadPool
 	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 34.0, 8.5)
+	if is_nan(spawn_center.x) or is_nan(spawn_center.y) or is_nan(spawn_center.z) or spawn_center.y < 2.0 or spawn_center.y > 62.0:
+		spawn_center = Vector3(8.5, 34.0, 8.5)
+		_player.global_position = spawn_center
 	_world.preload_around(spawn_center, 0)
+	if loaded:
+		var gy_safe: float = _world.get_ground_y(spawn_center.x, spawn_center.z)
+		if _player.global_position.y < 2.2:
+			_player.global_position.y = maxf(gy_safe + 0.5, float(VoxelWorld.WATER_LEVEL + 2))
+			_player._fall_start_y = _player.global_position.y
 
 	if not loaded:
 		var gy: float = _world.get_ground_y(8.5, 8.5)
@@ -121,6 +129,8 @@ func _process(delta: float) -> void:
 				_sky.env_res.fog_light_color = _sky.horizon_color
 
 func _spawn_ecosystem_deferred() -> void:
+	if not is_inside_tree():
+		return
 	if _spawner != null and _player != null and is_instance_valid(_spawner) and is_instance_valid(_player):
 		_spawner.spawn_initial_ecosystem(_player.global_position)
 		if _player.saved_tomate_pos != Vector3.ZERO:

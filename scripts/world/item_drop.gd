@@ -46,7 +46,7 @@ func _build_visual() -> void:
 	if atlas_bid > 0:
 		# Minicubo 3D visible (escala 0.38) con recorte UV exacto de la textura real del bloque
 		_visual.mesh = TexFactory.get_drop_block_mesh(atlas_bid)
-		_visual.material_override = TexFactory.get_shared_atlas_material()
+		_visual.material_override = TexFactory.get_drop_block_material()
 		_visual.scale = Vector3(1.42, 1.42, 1.42)
 	elif (item_id >= 30 and item_id <= 40) or item_id == 8:
 		# Pepita / mineral crudo 3D reconocible con brillo metálico/cristal
@@ -86,10 +86,10 @@ func _process(delta: float) -> void:
 			if cat_node.global_position.distance_to(global_position) < 3.2:
 				cat_pull = true
 
-		if dist < 2.8 or cat_pull:
-			var pull: float = lerpf(13.5, 6.8, clampf(dist / 3.4, 0.0, 1.0))
+		if dist < 3.2 or cat_pull:
+			var pull: float = lerpf(17.5, 9.2, clampf(dist / 3.4, 0.0, 1.0))
 			global_position += diff.normalized() * pull * delta
-			if dist < 0.70 or (cat_pull and dist < 2.5):
+			if dist < 0.85 or (cat_pull and dist < 2.5):
 				player.add_item(item_id, item_qty)
 				GameState.play_sfx("pop")
 				queue_free()

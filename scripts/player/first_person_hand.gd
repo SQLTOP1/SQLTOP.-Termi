@@ -197,7 +197,13 @@ func _build_sword(tier: int) -> void:
 	var col: Color = TexFactory.get_tier_color(tier)
 	var is_prism: bool = (tier >= 8)
 	var met: float = 0.68 if tier >= 2 else 0.10
-	var r := Vector3(-14, -18, 8)
+	var r := Vector3(-16, -20, 8)
+	var sw_root := Node3D.new()
+	sw_root.scale = Vector3(0.74, 0.74, 0.74)
+	sw_root.position = Vector3(0.03, 0.02, 0.02)
+	model_root.add_child(sw_root)
+	var old_mr: Node3D = model_root
+	model_root = sw_root
 	# Empuñadura con bandas de cuero + pomo escalonado
 	_add_box(Vector3(0.040, 0.15, 0.040), Vector3(0.0, -0.14, 0.0), Color("#5A361D"), r)
 	_add_box(Vector3(0.048, 0.028, 0.048), Vector3(0.0, -0.11, -0.008), Color("#3D2414"), r)
@@ -214,6 +220,7 @@ func _build_sword(tier: int) -> void:
 	_add_box(Vector3(0.024, 0.36, 0.038), Vector3(0.0, 0.16, -0.064), col.lightened(0.26), r, is_prism, met)
 	_add_box(Vector3(0.062, 0.072, 0.022), Vector3(0.0, 0.37, -0.114), col.lightened(0.18), r, is_prism, met)
 	_add_box(Vector3(0.034, 0.072, 0.018), Vector3(0.0, 0.43, -0.128), col.lightened(0.30), r, is_prism, met)
+	model_root = old_mr
 
 func _build_pickaxe(tier: int) -> void:
 	var col: Color = TexFactory.get_tier_color(tier)

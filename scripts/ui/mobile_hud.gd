@@ -70,6 +70,8 @@ var _dmg_flash_a: float = 0.0
 var dash_btn: Button = null
 var dash_ring: DashCooldownRing = null
 var shield_btn: Button = null
+var shape_touch_btn: Button = null
+var hytale_inv_ui: HytaleInventoryUI = null
 var zone_banner_panel: PanelContainer = null
 var zone_title_lbl: Label = null
 var zone_sub_lbl: Label = null
@@ -291,7 +293,11 @@ func _process(delta: float) -> void:
 				dash_btn.modulate = Color(0.70, 0.84, 0.92, 0.82) if dr > 0.0 else Color.WHITE
 		if shield_btn != null:
 			var has_sh: bool = player.has_shield_available()
-			shield_btn.modulate = Color("#FFE278") if player.is_blocking else (Color.WHITE if has_sh else Color(0.72, 0.76, 0.82, 0.55))
+			shield_btn.visible = has_sh
+			if not has_sh and player.is_blocking:
+				player.set_shield_block(false)
+			if has_sh:
+				shield_btn.modulate = Color("#FFE278") if player.is_blocking else Color.WHITE
 
 		# Detección de cambio de Zona Hytale cada 0.6s
 		_zone_scan_t -= delta
@@ -638,8 +644,9 @@ func _build_hud() -> void:
 	dash_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dash_btn.add_child(dash_ring)
 
-	# Botón táctil Escudo / Bloqueo (mantener pulsado para reducir 70% de daño frontal)
-	shield_btn = _circle_btn("🛡\nBloq", Vector2(-296, -402), 106, Color(0.24, 0.32, 0.46, 0.74), Color("#E8C872"))
+	# Botón táctil Escudo / Bloqueo (solo visible cuando el jugador lleva un Escudo equipado)
+	shield_btn = _circle_btn("🛡\nBloq", Vector2(-296, -402), 106, Color(0.24, 0.32, 0.46, 0.78), Color("#E8C872"))
+	shield_btn.visible = player.has_shield_available()
 	shield_btn.button_down.connect(func() -> void:
 		player.set_shield_block(true)
 	)
@@ -648,10 +655,22 @@ func _build_hud() -> void:
 	)
 	root.add_child(shield_btn)
 
+	# Botón táctil Forma (solo visible al sostener bloques construibles, separado de Dash e Inv/Cr)
+	shape_touch_btn = _circle_btn("◧\nForma", Vector2(-150, -408), 98, Color(0.16, 0.24, 0.38, 0.78), Color("#D4AF37"))
+	shape_touch_btn.visible = player.is_holding_buildable_block()
+	shape_touch_btn.pressed.connect(func() -> void:
+		var sname: String = player.cycle_build_shape()
+		if slab_btn != null:
+			slab_btn.text = "Forma: " + sname
+			slab_btn.modulate = Color("#F4B942") if sname != "Bloque" else Color.WHITE
+		shape_touch_btn.modulate = Color("#FFE278") if sname != "Bloque" else Color.WHITE
+	)
+	root.add_child(shape_touch_btn)
+
 	# Centro inferior: Nombre del ítem + Vida/Hambre + Botón Forma + Hotbar (+20%)
 	var bot := VBoxContainer.new()
 	bot.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bot.offset_left = -232; bot.offset_right = 232; bot.offset_top = -128; bot.offset_bottom = -8
+	bot.offset_left = -286; bot.offset_right = 286; bot.offset_top = -128; bot.offset_bottom = -8
 	bot.alignment = BoxContainer.ALIGNMENT_END
 	bot.add_theme_constant_override("separation", 4)
 	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -765,21 +784,27 @@ func _refresh_hotbar() -> void:
 	var sel_cnt: int = int(player.inventory[player.selected_slot].get("count", 0))
 	if item_name_lbl != null:
 		item_name_lbl.text = TexFactory.get_item_name(sel_id) if (sel_cnt > 0 or GameState.creative_mode) else ""
+	var show_shape: bool = player.is_holding_buildable_block()
 	if slab_btn != null:
-		var show_shape: bool = player.is_holding_buildable_block()
 		slab_btn.visible = show_shape
 		if show_shape:
 			var sname: String = player.get_build_shape_name()
 			slab_btn.text = "Forma: " + sname
 			slab_btn.modulate = Color("#F4B942") if sname != "Bloque" else Color.WHITE
+	if shape_touch_btn != null:
+		shape_touch_btn.visible = show_shape
+		if show_shape:
+			shape_touch_btn.modulate = Color("#FFE278") if player.get_build_shape_name() != "Bloque" else Color.WHITE
+	if shield_btn != null:
+		shield_btn.visible = player.has_shield_available()
 
-	var slot_count: int = mini(7, player.inventory.size())
+	var slot_count: int = mini(PlayerController.HOTBAR_SIZE, player.inventory.size())
 	for i in range(slot_count):
 		var it: Dictionary = player.inventory[i]
 		var id: int = int(it.get("id", 0))
 		var cnt: int = int(it.get("count", 0))
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(56, 56)
+		b.custom_minimum_size = Vector2(52, 52)
 		var is_sel: bool = (i == player.selected_slot)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.08, 0.11, 0.19, 0.82 if is_sel else 0.58)
@@ -812,9 +837,19 @@ func _refresh_hotbar() -> void:
 			cnt_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(cnt_lbl)
 
+		var num_l := Label.new()
+		num_l.text = str(i + 1)
+		num_l.offset_left = 3; num_l.offset_top = 1
+		num_l.add_theme_font_size_override("font_size", 10)
+		num_l.add_theme_color_override("font_color", Color(0.84, 0.72, 0.30, 0.85))
+		num_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(num_l)
+
 		var idx: int = i
 		b.pressed.connect(func() -> void: player.select_slot(idx))
 		hotbar_box.add_child(b)
+	if hytale_inv_ui != null and hytale_inv_ui.visible:
+		hytale_inv_ui.refresh_all()
 
 func _style_modal(p: PanelContainer, border_col: Color) -> void:
 	var sb := StyleBoxFlat.new()
@@ -840,7 +875,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.1"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -904,12 +939,20 @@ func _build_modals(root: Control) -> void:
 	var b_menu := Button.new(); b_menu.text = "Menú Principal"
 	b_menu.pressed.connect(func() -> void:
 		player.save_progress(true)
+		if player.world != null:
+			player.world.shutdown_workers()
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 	)
 	pv.add_child(b_menu)
 
 	# 2. Panel Dividido estilo Minecraft: Izquierda (Mochila / Ropa / Bestiario) + Derecha (Crafteo)
+	hytale_inv_ui = HytaleInventoryUI.new()
+	hytale_inv_ui.visible = false
+	root.add_child(hytale_inv_ui)
+	hytale_inv_ui.setup(player, RECIPES)
+	hytale_inv_ui.close_requested.connect(func() -> void: open_modal(ModalType.NONE))
+
 	craft_panel = PanelContainer.new()
 	craft_panel.z_index = 20
 	craft_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -928,7 +971,7 @@ func _build_modals(root: Control) -> void:
 	outer_v.add_child(hdr_row)
 
 	craft_title_lbl = Label.new()
-	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8"
+	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.1"
 	craft_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_title_lbl.add_theme_font_size_override("font_size", 15)
 	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
@@ -1194,7 +1237,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.1"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -1269,6 +1312,7 @@ func open_modal(target: ModalType) -> void:
 	# Máquina de estados única: cierra automáticamente cualquier otro panel antes de abrir el nuevo
 	if pause_panel != null: pause_panel.visible = false
 	if craft_panel != null: craft_panel.visible = false
+	if hytale_inv_ui != null: hytale_inv_ui.visible = false
 	if furnace_panel != null: furnace_panel.visible = false
 	if chest_panel != null: chest_panel.visible = false
 	if trade_panel != null: trade_panel.visible = false
@@ -1282,16 +1326,11 @@ func open_modal(target: ModalType) -> void:
 				pause_panel.move_to_front()
 			if player != null:
 				player.save_progress(true)
-		ModalType.INVENTORY:
-			inv_left_tab = "bag"
-			_populate_left_panel()
-			_populate_craft()
-			if craft_panel != null:
-				craft_panel.visible = true
-		ModalType.CRAFTING:
-			_populate_left_panel()
-			_populate_craft()
-			if craft_panel != null:
+		ModalType.INVENTORY, ModalType.CRAFTING:
+			if hytale_inv_ui != null:
+				hytale_inv_ui.visible = true
+				hytale_inv_ui.refresh_all()
+			elif craft_panel != null:
 				craft_panel.visible = true
 		ModalType.CREATIVE:
 			if creative_panel != null:

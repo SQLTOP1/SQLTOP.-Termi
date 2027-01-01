@@ -8,6 +8,7 @@ static var _drop_nugget_mesh: ArrayMesh = null
 static var _drop_nugget_mat_cache: Dictionary = {}
 static var _drop_flat_mat_cache: Dictionary = {}
 static var _shared_atlas_mat: StandardMaterial3D = null
+static var _drop_atlas_mat: StandardMaterial3D = null
 
 static func _hash(x: int, y: int, seed_v: int) -> float:
 	var n: int = (x * 374761393 + y * 668265263 + seed_v * 1442695041) & 0x7FFFFFFF
@@ -262,8 +263,25 @@ static func get_shared_atlas_material() -> StandardMaterial3D:
 	_shared_atlas_mat = mat
 	return mat
 
+static func get_drop_block_material() -> StandardMaterial3D:
+	if _drop_atlas_mat != null:
+		return _drop_atlas_mat
+	var mat := StandardMaterial3D.new()
+	var res: Resource = load("res://assets/textures/terrain_atlas.png")
+	if res is Texture2D:
+		mat.albedo_texture = res as Texture2D
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.albedo_color = Color(1.18, 1.18, 1.16, 1.0)
+	mat.roughness = 0.78
+	mat.vertex_color_use_as_albedo = true
+	mat.emission_enabled = true
+	mat.emission = Color(0.18, 0.17, 0.16, 1.0)
+	mat.emission_energy_multiplier = 0.32
+	_drop_atlas_mat = mat
+	return mat
+
 static func _add_drop_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n: Vector3, tile: int, shade: float) -> void:
-	var inset: float = 0.002
+	var inset: float = 0.0045
 	var u0: float = (float(tile) + inset) / VoxelWorld.ATLAS_TILES
 	var u1: float = (float(tile) + 1.0 - inset) / VoxelWorld.ATLAS_TILES
 	var v0: float = inset

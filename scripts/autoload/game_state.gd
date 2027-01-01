@@ -226,6 +226,8 @@ func save_world_data(data: Dictionary) -> bool:
 	return true
 
 func load_world_data() -> Dictionary:
+	if active_world_id.is_empty():
+		return {}
 	var path: String = _world_file_path(active_world_id)
 	if not FileAccess.file_exists(path):
 		return {}
@@ -234,7 +236,33 @@ func load_world_data() -> Dictionary:
 		return {}
 	var d: Variant = f.get_var(false)
 	f.close()
-	return d as Dictionary if d is Dictionary else {}
+	if typeof(d) != TYPE_DICTIONARY:
+		return {}
+	var src_d: Dictionary = d as Dictionary
+	var safe_d: Dictionary = src_d.duplicate(true)
+	if not safe_d.has("pos") or typeof(safe_d["pos"]) != TYPE_VECTOR3:
+		safe_d["pos"] = Vector3(8.5, 34.0, 8.5)
+	else:
+		var pv: Vector3 = safe_d["pos"]
+		if is_nan(pv.x) or is_nan(pv.y) or is_nan(pv.z) or is_inf(pv.x) or is_inf(pv.y) or is_inf(pv.z) or pv.y < 2.0 or pv.y > 62.0:
+			safe_d["pos"] = Vector3(8.5, 34.0, 8.5)
+	if not safe_d.has("respawn") or typeof(safe_d["respawn"]) != TYPE_VECTOR3:
+		safe_d["respawn"] = safe_d["pos"]
+	else:
+		var rv: Vector3 = safe_d["respawn"]
+		if is_nan(rv.x) or is_nan(rv.y) or is_nan(rv.z) or is_inf(rv.x) or is_inf(rv.y) or is_inf(rv.z) or rv.y < 2.0 or rv.y > 62.0:
+			safe_d["respawn"] = safe_d["pos"]
+	if not safe_d.has("hp") or (typeof(safe_d["hp"]) != TYPE_FLOAT and typeof(safe_d["hp"]) != TYPE_INT):
+		safe_d["hp"] = 100.0
+	if not safe_d.has("hunger") or (typeof(safe_d["hunger"]) != TYPE_FLOAT and typeof(safe_d["hunger"]) != TYPE_INT):
+		safe_d["hunger"] = 100.0
+	if not safe_d.has("edits") or typeof(safe_d["edits"]) != TYPE_DICTIONARY:
+		safe_d["edits"] = {}
+	if not safe_d.has("chests") or typeof(safe_d["chests"]) != TYPE_DICTIONARY:
+		safe_d["chests"] = {}
+	if not safe_d.has("inv") or typeof(safe_d["inv"]) != TYPE_ARRAY:
+		safe_d["inv"] = []
+	return safe_d
 
 func delete_saved_world() -> void:
 	delete_world(active_world_id)

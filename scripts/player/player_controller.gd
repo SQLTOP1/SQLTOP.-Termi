@@ -59,8 +59,11 @@ var _dash_boost_t: float = 0.0
 var _dash_dir: Vector3 = Vector3.ZERO
 var is_blocking: bool = false
 var _can_double_jump: bool = false
+const HOTBAR_SIZE := 9
+const INV_SIZE := 36
 var accessories: Array[int] = [0, 0, 0]
 var equipped_armor: Dictionary = { "head": 0, "chest": 0, "legs": 0, "feet": 0 }
+var equipped_shield: int = 0
 var recall_cd: float = 0.0
 var rpg_level: int = 1
 var rpg_xp: int = 0
@@ -72,7 +75,7 @@ var mission_step: int = 0
 var _fall_start_y: float = 34.0
 var _was_on_floor: bool = false
 
-# 24 slots: 0..6 en hotbar + 7..23 en mochila
+# 36 slots: 0..8 en hotbar + 9..35 en mochila
 var inventory: Array[Dictionary] = []
 var selected_slot: int = 0
 
@@ -250,7 +253,60 @@ func unequip_armor_slot(slot_key: String) -> void:
 	emit_signal("notify_corner", "Armadura guardada: %s" % TexFactory.get_item_name(iid))
 
 func get_armor_defense_pct() -> int:
-	return int(roundf(_get_armor_reduction() * 100.0))
+	var base_pct: int = int(roundf(_get_armor_reduction() * 100.0))
+	if equipped_shield == 88:
+		base_pct = mini(85, base_pct + 12)
+	return base_pct
+
+func is_shield_item(id: int) -> bool:
+	return id == 88
+
+func equip_shield_from_slot(inv_slot: int) -> bool:
+	if inv_slot < 0 or inv_slot >= inventory.size():
+		return false
+	var it: Dictionary = inventory[inv_slot]
+	var iid: int = int(it.get("id", 0))
+	var cnt: int = int(it.get("count", 0))
+	if not is_shield_item(iid) or cnt <= 0:
+		return false
+	var old_id: int = equipped_shield
+	equipped_shield = iid
+	it["count"] = cnt - 1
+	if int(it["count"]) <= 0:
+		it["id"] = 0
+	if old_id > 0:
+		add_item(old_id, 1)
+	GameState.play_sfx("craft")
+	emit_signal("accessories_changed")
+	emit_signal("inventory_changed")
+	_sync_hand_visual()
+	emit_signal("notify_corner", "Escudo equipado: %s" % TexFactory.get_item_name(iid))
+	return true
+
+func unequip_shield() -> void:
+	if equipped_shield <= 0:
+		return
+	var iid: int = equipped_shield
+	equipped_shield = 0
+	if is_blocking:
+		set_shield_block(false)
+	add_item(iid, 1)
+	GameState.play_sfx("pop")
+	emit_signal("accessories_changed")
+	emit_signal("inventory_changed")
+	emit_signal("notify_corner", "Escudo guardado: %s" % TexFactory.get_item_name(iid))
+
+func get_total_damage_stat() -> int:
+	var sel_id: int = 0
+	if selected_slot >= 0 and selected_slot < inventory.size():
+		var it: Dictionary = inventory[selected_slot]
+		if GameState.creative_mode or int(it.get("count", 0)) > 0:
+			sel_id = int(it.get("id", 0))
+	var base_d: float = _get_sword_damage(sel_id) if sel_id > 0 else 14.0
+	return int(roundf(base_d + get_rpg_dmg_bonus()))
+
+func get_move_speed_pct() -> int:
+	return 125 if has_accessory(149) else 100
 
 func is_holding_buildable_block() -> bool:
 	if selected_slot < 0 or selected_slot >= inventory.size():
@@ -306,7 +362,7 @@ func _init_default_inventory() -> void:
 		inventory.append({ "id": 5,  "count": 12 }) # Tablones
 		inventory.append({ "id": 29, "count": 1 })  # Fogata
 		inventory.append({ "id": 23, "count": 4 })  # Carne Cruda
-	while inventory.size() < 24:
+	while inventory.size() < INV_SIZE:
 		inventory.append({ "id": 0, "count": 0 })
 
 func _build_wireframe_cube(s: float) -> MeshInstance3D:
@@ -373,7 +429,7 @@ func toggle_slab_mode() -> bool:
 	return slab_mode
 
 func select_slot(idx: int) -> void:
-	selected_slot = clampi(idx, 0, 6)
+	selected_slot = clampi(idx, 0, HOTBAR_SIZE - 1)
 	_sync_hand_visual()
 	emit_signal("inventory_changed")
 
@@ -407,7 +463,7 @@ func trigger_jump() -> void:
 		velocity.y = 6.5
 		return
 	if is_in_water:
-		velocity.y = 4.8
+		velocity.y = 6.8 if is_on_wall() else 5.2
 		GameState.play_sfx("swim")
 		return
 	if is_on_floor():
@@ -423,9 +479,7 @@ func trigger_jump() -> void:
 			world.spawn_block_particles(global_position + Vector3(0.0, 0.2, 0.0), Color("#88E8FF"), 8)
 
 func has_shield_available() -> bool:
-	if GameState.creative_mode:
-		return true
-	return count_item(88) > 0
+	return equipped_shield == 88
 
 func set_shield_block(active: bool) -> void:
 	if active and not has_shield_available():
@@ -996,12 +1050,8 @@ func take_player_damage(amt: float, knock: Vector3 = Vector3.ZERO) -> void:
 			blocked_hit = true
 			final_amt *= 0.30
 			final_knock *= 0.32
-	else:
-		# Pasivo ligero si el Escudo (ID 88) está en la hotbar
-		for i in range(mini(7, inventory.size())):
-			if int(inventory[i].get("id", 0)) == 88 and int(inventory[i].get("count", 0)) > 0:
-				final_amt *= 0.85
-				break
+	elif equipped_shield == 88:
+		final_amt *= 0.86
 	final_amt *= (1.0 - _get_armor_reduction())
 	hp = maxf(0.0, hp - final_amt)
 	velocity.x += final_knock.x * 5.0
@@ -1086,11 +1136,19 @@ func _physics_process(delta: float) -> void:
 			vy = -6.4
 		velocity.y = lerpf(velocity.y, vy, minf(1.0, delta * 10.0))
 	elif is_in_water:
-		# Física de nado: amortiguación suave y cero daño por caída
+		# Física de nado fluida: flotabilidad suave + impulso al subir o salir a la orilla
 		_fall_start_y = global_position.y
 		_was_on_floor = true
-		var target_vy: float = 3.8 if fly_up_held else (-2.6 if is_crouching else -0.8)
-		velocity.y = lerpf(velocity.y, target_vy, minf(1.0, delta * 5.0))
+		if fly_up_held:
+			var head_above: bool = world != null and not world.is_water_at(Vector3i(floori(global_position.x), floori(global_position.y + 1.15), floori(global_position.z)))
+			if is_on_wall() and head_above:
+				velocity.y = maxf(velocity.y, 6.8)
+			else:
+				velocity.y = lerpf(velocity.y, 5.2, minf(1.0, delta * 9.0))
+		elif is_crouching:
+			velocity.y = lerpf(velocity.y, -2.8, minf(1.0, delta * 6.0))
+		else:
+			velocity.y = lerpf(velocity.y, -0.35, minf(1.0, delta * 4.2))
 	else:
 		if not is_on_floor():
 			if _was_on_floor:
@@ -1295,9 +1353,9 @@ func _update_mining(delta: float) -> void:
 		emit_signal("mining_progress", 0.0)
 
 func sort_inventory() -> void:
-	# Agrupa pilas duplicadas y ordena la mochila (slots 7..23) por categoría e ID sin tocar la hotbar (0..6)
+	# Agrupa pilas duplicadas y ordena la mochila (slots 9..35) por categoría e ID sin tocar la hotbar (0..8)
 	var merged: Dictionary = {}
-	for i in range(7, inventory.size()):
+	for i in range(HOTBAR_SIZE, inventory.size()):
 		var it: Dictionary = inventory[i]
 		var iid: int = int(it.get("id", 0))
 		var cnt: int = int(it.get("count", 0))
@@ -1308,7 +1366,7 @@ func sort_inventory() -> void:
 	for k_raw in merged.keys():
 		ids.append(int(k_raw))
 	ids.sort()
-	var idx: int = 7
+	var idx: int = HOTBAR_SIZE
 	for iid_s: int in ids:
 		if idx >= inventory.size():
 			break
@@ -1336,8 +1394,8 @@ func quick_stack_to_nearby_chests() -> int:
 					chest_ids[int(ci.get("id", 0))] = true
 		if chest_ids.is_empty():
 			continue
-		# Solo mueve desde mochila (7..23), NUNCA toca la hotbar (0..6)
-		for i in range(7, inventory.size()):
+		# Solo mueve desde mochila (9..35), NUNCA toca la hotbar (0..8)
+		for i in range(HOTBAR_SIZE, inventory.size()):
 			var it: Dictionary = inventory[i]
 			var iid: int = int(it.get("id", 0))
 			var cnt: int = int(it.get("count", 0))
@@ -1392,6 +1450,7 @@ func save_progress(silent: bool = false) -> void:
 		"inv": inventory,
 		"accessories": accessories,
 		"equipped_armor": equipped_armor,
+		"equipped_shield": equipped_shield,
 		"day_count": GameState.day_count,
 		"bestiary_kills": GameState.bestiary_kills,
 		"edits": world.world_edits,
@@ -1410,9 +1469,13 @@ func load_progress() -> bool:
 	if world != null and d.has("chests") and d["chests"] is Dictionary:
 		world.chest_storage = d["chests"]
 	if d.has("pos") and d["pos"] is Vector3:
-		global_position = d["pos"]
+		var lp: Vector3 = d["pos"]
+		if is_finite(lp.x) and is_finite(lp.y) and is_finite(lp.z) and lp.y >= 1.5 and lp.y < 120.0:
+			global_position = lp
 	if d.has("respawn") and d["respawn"] is Vector3:
-		respawn_pos = d["respawn"]
+		var rp: Vector3 = d["respawn"]
+		if is_finite(rp.x) and is_finite(rp.y) and is_finite(rp.z) and rp.y >= 1.5 and rp.y < 120.0:
+			respawn_pos = rp
 	if d.has("yaw"):
 		rotation.y = float(d["yaw"])
 	if d.has("hp"):
@@ -1429,6 +1492,8 @@ func load_progress() -> bool:
 		var ea_raw: Dictionary = d["equipped_armor"]
 		for sk_l: String in ["head", "chest", "legs", "feet"]:
 			equipped_armor[sk_l] = int(ea_raw.get(sk_l, 0))
+	if d.has("equipped_shield"):
+		equipped_shield = int(d["equipped_shield"])
 	if d.has("day_count"):
 		GameState.day_count = maxi(1, int(d["day_count"]))
 	if d.has("bestiary_kills") and d["bestiary_kills"] is Dictionary:
@@ -1443,7 +1508,7 @@ func load_progress() -> bool:
 		for item_raw in d["inv"]:
 			if item_raw is Dictionary:
 				inventory.append(item_raw)
-		while inventory.size() < 24:
+		while inventory.size() < INV_SIZE:
 			inventory.append({ "id": 0, "count": 0 })
 	if d.has("rpg_level"):
 		rpg_level = maxi(1, int(d["rpg_level"]))

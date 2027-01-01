@@ -110,8 +110,10 @@ var _chunk_node_pool: Array[Dictionary] = []
 # WorkerThreadPool async state (protegido por Mutex)
 var _mutex := Mutex.new()
 var _in_flight: Dictionary = {} # Vector2i -> true
+var _worker_task_ids: Array[int] = []
 var _ready_queue: Array[Dictionary] = []
 var _shutting_down: bool = false
+var _is_exiting: bool = false
 
 var terrain_mat: Material = null
 var water_mat: Material = null
@@ -174,7 +176,7 @@ uniform sampler2D atlas_tex : source_color, filter_nearest, repeat_disable;
 uniform float atlas_tiles = 40.0;
 void fragment() {
 	float tile_w = 1.0 / atlas_tiles;
-	float inset = 0.002;
+	float inset = 0.0045;
 	vec2 fuv = clamp(fract(UV), 0.0, 1.0);
 	vec2 local_uv = fuv * (1.0 - inset * 2.0) + inset;
 	vec2 atlas_uv = vec2((UV2.x + local_uv.x) * tile_w, local_uv.y);
@@ -260,12 +262,25 @@ void fragment() {
 		add_child(pl)
 		_torch_light_pool.append(pl)
 
-func _exit_tree() -> void:
+func shutdown_workers() -> void:
 	_mutex.lock()
 	_shutting_down = true
+	_is_exiting = true
+	var pending_ids: Array[int] = _worker_task_ids.duplicate()
+	_worker_task_ids.clear()
 	_ready_queue.clear()
 	_in_flight.clear()
 	_mutex.unlock()
+	for tid: int in pending_ids:
+		if tid >= 0:
+			WorkerThreadPool.wait_for_task_completion(tid)
+
+func _exit_tree() -> void:
+	shutdown_workers()
+	chunks.clear()
+	_chunk_node_pool.clear()
+	light_fx_nodes.clear()
+	_light_sources.clear()
 
 func get_biome_at(wx: int, wz: int) -> int:
 	# Zona inicial alrededor del spawn siempre es Pradera verde acogedora
@@ -412,6 +427,17 @@ func _update_light_pool(fpos: Vector3) -> void:
 			pl.visible = false
 
 func _process(delta: float) -> void:
+	if _is_exiting or _shutting_down or not is_instance_valid(self) or not is_inside_tree():
+		return
+	# Limpiar IDs de tareas terminadas para mantener la lista ligera
+	_mutex.lock()
+	if not _worker_task_ids.is_empty():
+		var alive_ids: Array[int] = []
+		for tid: int in _worker_task_ids:
+			if not WorkerThreadPool.is_task_completed(tid):
+				alive_ids.append(tid)
+		_worker_task_ids = alive_ids
+	_mutex.unlock()
 	# Modulación día/noche en hierba alta (siempre verde vibrante de día, nunca negra)
 	if foliage_mat != null:
 		var ang: float = GameState.time_of_day * TAU
@@ -480,20 +506,32 @@ func _process(delta: float) -> void:
 			_recycle_chunk(c)
 
 func _dispatch_chunk_worker(coord: Vector2i) -> void:
+	_mutex.lock()
+	if _shutting_down or _is_exiting:
+		_mutex.unlock()
+		return
+	_in_flight[coord] = true
+	_mutex.unlock()
 	var edits_snap: Dictionary = _snapshot_edits_for_chunk(coord)
 	var nb_snap: Dictionary = _snapshot_neighbor_borders(coord)
 	var do_col: bool = enable_collision
-	_mutex.lock()
-	_in_flight[coord] = true
-	_mutex.unlock()
-	WorkerThreadPool.add_task(func() -> void:
+	var task_id: int = WorkerThreadPool.add_task(func() -> void:
+		_mutex.lock()
+		var abort_early: bool = _shutting_down or _is_exiting
+		_mutex.unlock()
+		if abort_early:
+			return
 		var payload: Dictionary = _build_chunk_payload(coord, edits_snap, do_col, nb_snap)
 		_mutex.lock()
 		_in_flight.erase(coord)
-		if not _shutting_down:
+		if not _shutting_down and not _is_exiting:
 			_ready_queue.append(payload)
 		_mutex.unlock()
 	)
+	_mutex.lock()
+	if not _shutting_down and not _is_exiting:
+		_worker_task_ids.append(task_id)
+	_mutex.unlock()
 
 func _snapshot_edits_for_chunk(coord: Vector2i) -> Dictionary:
 	var snap: Dictionary = {}
@@ -647,6 +685,8 @@ func _recycle_chunk(coord: Vector2i) -> void:
 	chunks.erase(coord)
 
 func _apply_chunk_payload(payload: Dictionary) -> void:
+	if _is_exiting or _shutting_down or not is_instance_valid(self) or not is_inside_tree():
+		return
 	var coord: Vector2i = payload["coord"]
 	var ch: Dictionary = {}
 	if chunks.has(coord):
@@ -1129,17 +1169,22 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 func _place_leaf_tree(data: PackedInt32Array, x: int, y0: int, z: int, leaf_blk: int) -> void:
 	# Árbol orgánico estilo Hytale: raíces visibles en la base, ramas laterales, copa redondeada irregular y lianas colgantes
 	var h_var: int = 5 + (int(_hash2(x * 19 + y0, z * 31) * 2.0) % 2)
-	# 1. Raíces visibles en la base (2-3 contrafuertes apoyados en el terreno)
+	# 1. Raíces orgánicas siempre pegadas ortogonalmente al tronco y apoyadas en suelo sólido
 	var root_dirs: Array = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 	for ri in range(4):
-		if _hash2(x * 7 + ri * 13, z * 11 + y0) < 0.68:
+		if _hash2(x * 7 + ri * 13, z * 11 + y0) < 0.62:
 			var rd: Array = root_dirs[ri]
 			var rx: int = x + int(rd[0])
 			var rz: int = z + int(rd[1])
-			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 < CH:
-				data[_idx(rx, y0, rz)] = pack_v(B.LOG)
-				if y0 - 1 >= 2 and un_a(data[_idx(rx, y0 - 1, rz)]) == B.AIR:
-					data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
+			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 >= 3 and y0 < CH:
+				var below1: int = un_a(data[_idx(rx, y0 - 1, rz)])
+				var below2: int = un_a(data[_idx(rx, y0 - 2, rz)])
+				var solid1: bool = (below1 != B.AIR and below1 != B.WATER)
+				var solid2: bool = (below2 != B.AIR and below2 != B.WATER)
+				if (solid1 or (below1 == B.AIR and solid2)) and un_a(data[_idx(rx, y0, rz)]) == B.AIR:
+					data[_idx(rx, y0, rz)] = pack_v(B.LOG)
+					if not solid1 and solid2:
+						data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
 	# 2. Tronco principal + 1 o 2 ramas laterales orgánicas
 	for ty in range(h_var):
 		if y0 + ty < CH:
@@ -1187,13 +1232,18 @@ func _place_pine_tree(data: PackedInt32Array, x: int, y0: int, z: int) -> void:
 	var h_pine: int = 7 + (int(_hash2(x * 11, z * 23 + y0) * 2.0) % 2)
 	var root_dirs: Array = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 	for ri in range(4):
-		if _hash2(x * 17 + ri * 7, z * 29) < 0.55:
+		if _hash2(x * 17 + ri * 7, z * 29) < 0.52:
 			var rd: Array = root_dirs[ri]
 			var rx: int = x + int(rd[0]); var rz: int = z + int(rd[1])
-			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 < CH:
-				data[_idx(rx, y0, rz)] = pack_v(B.LOG)
-				if y0 - 1 >= 2 and un_a(data[_idx(rx, y0 - 1, rz)]) == B.AIR:
-					data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
+			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 >= 3 and y0 < CH:
+				var p_b1: int = un_a(data[_idx(rx, y0 - 1, rz)])
+				var p_b2: int = un_a(data[_idx(rx, y0 - 2, rz)])
+				var p_s1: bool = (p_b1 != B.AIR and p_b1 != B.WATER)
+				var p_s2: bool = (p_b2 != B.AIR and p_b2 != B.WATER)
+				if (p_s1 or (p_b1 == B.AIR and p_s2)) and un_a(data[_idx(rx, y0, rz)]) == B.AIR:
+					data[_idx(rx, y0, rz)] = pack_v(B.LOG)
+					if not p_s1 and p_s2:
+						data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
 	for ty in range(h_pine):
 		if y0 + ty < CH:
 			data[_idx(x, y0 + ty, z)] = pack_v(B.LOG)
@@ -1524,8 +1574,32 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 				if a == B.AIR:
 					continue
 				if a == B.WATER:
-					if y + 1 >= CH or un_a(data[_idx(x, y + 1, z)]) != B.WATER:
+					var top_air: bool = (y + 1 >= CH or un_a(data[_idx(x, y + 1, z)]) != B.WATER)
+					if top_air:
 						mask_w[z * CS + x] = 1
+					# Caras laterales de agua solo frente a AIRE (evita cortes de rayos X sin dibujar caras internas)
+					var wy0: float = float(y)
+					var wy1: float = float(y) + (0.86 if top_air else 1.0)
+					var wx0: float = float(ox + x)
+					var wx1: float = wx0 + 1.0
+					var wz0: float = float(oz + z)
+					var wz1: float = wz0 + 1.0
+					if x + 1 < CS and un_a(data[_idx(x + 1, y, z)]) == B.AIR:
+						w_verts.append(Vector3(wx1, wy0, wz1)); w_verts.append(Vector3(wx1, wy1, wz0)); w_verts.append(Vector3(wx1, wy0, wz0))
+						w_verts.append(Vector3(wx1, wy0, wz1)); w_verts.append(Vector3(wx1, wy1, wz1)); w_verts.append(Vector3(wx1, wy1, wz0))
+						for _wk in range(6): w_norms.append(Vector3.RIGHT)
+					if x - 1 >= 0 and un_a(data[_idx(x - 1, y, z)]) == B.AIR:
+						w_verts.append(Vector3(wx0, wy0, wz0)); w_verts.append(Vector3(wx0, wy1, wz1)); w_verts.append(Vector3(wx0, wy0, wz1))
+						w_verts.append(Vector3(wx0, wy0, wz0)); w_verts.append(Vector3(wx0, wy1, wz0)); w_verts.append(Vector3(wx0, wy1, wz1))
+						for _wk in range(6): w_norms.append(Vector3.LEFT)
+					if z + 1 < CS and un_a(data[_idx(x, y, z + 1)]) == B.AIR:
+						w_verts.append(Vector3(wx0, wy0, wz1)); w_verts.append(Vector3(wx1, wy1, wz1)); w_verts.append(Vector3(wx1, wy0, wz1))
+						w_verts.append(Vector3(wx0, wy0, wz1)); w_verts.append(Vector3(wx0, wy1, wz1)); w_verts.append(Vector3(wx1, wy1, wz1))
+						for _wk in range(6): w_norms.append(Vector3.BACK)
+					if z - 1 >= 0 and un_a(data[_idx(x, y, z - 1)]) == B.AIR:
+						w_verts.append(Vector3(wx1, wy0, wz0)); w_verts.append(Vector3(wx0, wy1, wz0)); w_verts.append(Vector3(wx0, wy0, wz0))
+						w_verts.append(Vector3(wx1, wy0, wz0)); w_verts.append(Vector3(wx1, wy1, wz0)); w_verts.append(Vector3(wx0, wy1, wz0))
+						for _wk in range(6): w_norms.append(Vector3.FORWARD)
 					continue
 				if opaque[z_off + x] == 1:
 					var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
@@ -1940,27 +2014,57 @@ func _emit_box(verts: PackedVector3Array, norms: PackedVector3Array, uvs: Packed
 	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(s.x, 0, s.z), o + Vector3(s.x, 0, 0), o + Vector3(s.x, s.y, 0), o + Vector3(s.x, s.y, s.z), Vector3.RIGHT, 1.0, 1.0, side_t, 0.82, do_col)
 	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, o, o + Vector3(0, 0, s.z), o + Vector3(0, s.y, s.z), o + Vector3(0, s.y, 0), Vector3.LEFT, 1.0, 1.0, side_t, 0.82, do_col)
 
+func _emit_box_xform(verts: PackedVector3Array, norms: PackedVector3Array, uvs: PackedVector2Array, uv2s: PackedVector2Array, cols: PackedColorArray, col_faces: PackedVector3Array, pivot: Vector3, rot: Basis, lo: Vector3, s: Vector3, blk: int, do_col: bool, emit_flag: bool = false) -> void:
+	var info: Dictionary = BLOCK_INFO.get(blk, BLOCK_INFO[5])
+	var eb: int = 1024 if emit_flag else 0
+	var top_t: int = int(info["top"]) | eb
+	var side_t: int = int(info["side"]) | eb
+	var bot_t: int = int(info["bot"]) | eb
+	var c000: Vector3 = pivot + rot * lo
+	var c100: Vector3 = pivot + rot * (lo + Vector3(s.x, 0.0, 0.0))
+	var c101: Vector3 = pivot + rot * (lo + Vector3(s.x, 0.0, s.z))
+	var c001: Vector3 = pivot + rot * (lo + Vector3(0.0, 0.0, s.z))
+	var c010: Vector3 = pivot + rot * (lo + Vector3(0.0, s.y, 0.0))
+	var c110: Vector3 = pivot + rot * (lo + Vector3(s.x, s.y, 0.0))
+	var c111: Vector3 = pivot + rot * (lo + Vector3(s.x, s.y, s.z))
+	var c011: Vector3 = pivot + rot * (lo + Vector3(0.0, s.y, s.z))
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c011, c111, c110, c010, (rot * Vector3.UP).normalized(), 1.0, 1.0, top_t, 1.0, do_col)
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c000, c100, c101, c001, (rot * Vector3.DOWN).normalized(), 1.0, 1.0, bot_t, 0.68, do_col)
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c001, c101, c111, c011, (rot * Vector3.BACK).normalized(), 1.0, 1.0, side_t, 0.88, do_col)
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c100, c000, c010, c110, (rot * Vector3.FORWARD).normalized(), 1.0, 1.0, side_t, 0.88, do_col)
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c101, c100, c110, c111, (rot * Vector3.RIGHT).normalized(), 1.0, 1.0, side_t, 0.82, do_col)
+	_push_quad(verts, norms, uvs, uv2s, cols, col_faces, c000, c001, c011, c010, (rot * Vector3.LEFT).normalized(), 1.0, 1.0, side_t, 0.82, do_col)
+
 func _emit_special_block(verts: PackedVector3Array, norms: PackedVector3Array, uvs: PackedVector2Array, uv2s: PackedVector2Array, cols: PackedColorArray, col_faces: PackedVector3Array, wx: int, y: int, wz: int, v: int, do_col: bool) -> void:
 	var a: int = un_a(v)
 	var s: int = un_s(v)
 	var o := Vector3(float(wx), float(y), float(wz))
 	if a == B.TORCH or a == B.PRISM_TORCH:
 		var flame_blk: int = B.PRISM if a == B.PRISM_TORCH else B.CAMPFIRE
+		var tilt_rad: float = deg_to_rad(22.0)
 		if s == Shape.V_NORTH:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.22, 0.04), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.64, 0.06), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+			var pv_n: Vector3 = o + Vector3(0.5, 0.24, 0.02)
+			var bs_n := Basis(Vector3.RIGHT, tilt_rad)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_n, bs_n, Vector3(-0.055, 0.0, -0.055), Vector3(0.11, 0.52, 0.11), B.LOG, false)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_n, bs_n, Vector3(-0.06, 0.51, -0.06), Vector3(0.12, 0.13, 0.12), flame_blk, false, true)
 		elif s == Shape.V_SOUTH:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.22, 0.82), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.64, 0.78), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+			var pv_s: Vector3 = o + Vector3(0.5, 0.24, 0.98)
+			var bs_s := Basis(Vector3.RIGHT, -tilt_rad)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_s, bs_s, Vector3(-0.055, 0.0, -0.055), Vector3(0.11, 0.52, 0.11), B.LOG, false)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_s, bs_s, Vector3(-0.06, 0.51, -0.06), Vector3(0.12, 0.13, 0.12), flame_blk, false, true)
 		elif s == Shape.V_WEST:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.22, 0.43), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.06, 0.64, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+			var pv_w: Vector3 = o + Vector3(0.02, 0.24, 0.5)
+			var bs_w := Basis(Vector3.FORWARD, tilt_rad)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_w, bs_w, Vector3(-0.055, 0.0, -0.055), Vector3(0.11, 0.52, 0.11), B.LOG, false)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_w, bs_w, Vector3(-0.06, 0.51, -0.06), Vector3(0.12, 0.13, 0.12), flame_blk, false, true)
 		elif s == Shape.V_EAST:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.82, 0.22, 0.43), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.78, 0.64, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+			var pv_e: Vector3 = o + Vector3(0.98, 0.24, 0.5)
+			var bs_e := Basis(Vector3.FORWARD, -tilt_rad)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_e, bs_e, Vector3(-0.055, 0.0, -0.055), Vector3(0.11, 0.52, 0.11), B.LOG, false)
+			_emit_box_xform(verts, norms, uvs, uv2s, cols, col_faces, pv_e, bs_e, Vector3(-0.06, 0.51, -0.06), Vector3(0.12, 0.13, 0.12), flame_blk, false, true)
 		else:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.0, 0.43), Vector3(0.14, 0.56, 0.14), B.LOG, do_col)
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.55, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.445, 0.0, 0.445), Vector3(0.11, 0.55, 0.11), B.LOG, false)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.44, 0.54, 0.44), Vector3(0.12, 0.13, 0.12), flame_blk, false, true)
 		return
 	if s == Shape.FULL:
 		if a == B.CAMPFIRE:
