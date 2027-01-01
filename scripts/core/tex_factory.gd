@@ -281,11 +281,11 @@ static func get_drop_block_material() -> StandardMaterial3D:
 	return mat
 
 static func _add_drop_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n: Vector3, tile: int, shade: float) -> void:
-	var inset: float = 0.0045
-	var u0: float = (float(tile) + inset) / VoxelWorld.ATLAS_TILES
-	var u1: float = (float(tile) + 1.0 - inset) / VoxelWorld.ATLAS_TILES
-	var v0: float = inset
-	var v1: float = 1.0 - inset
+	var pad_u: float = 2.0 / 36.0
+	var u0: float = (float(tile) + pad_u) / VoxelWorld.ATLAS_TILES
+	var u1: float = (float(tile) + 1.0 - pad_u) / VoxelWorld.ATLAS_TILES
+	var v0: float = pad_u
+	var v1: float = 1.0 - pad_u
 	var c := Color(shade, shade, shade, 1.0)
 	st.set_normal(n)
 	st.set_color(c); st.set_uv(Vector2(u0, v1)); st.add_vertex(p0)
@@ -398,20 +398,23 @@ static func get_mob_texture(key: String) -> ImageTexture:
 				"sheep_wool":
 					var cx: int = x % 6
 					var cy: int = (y + (x / 6) * 3) % 6
-					var base_w: Color = Color("#F5F0E6") if not (cx == 0 or cy == 0) else Color("#D8CEBC")
-					if cx == 2 and cy == 2: base_w = Color("#FFFDF8")
-					c = _jitter(base_w, 0.03, x, y, 11)
+					var base_w: Color = Color("#FAF4E4") if not (cx == 0 or cy == 0) else Color("#E5D8C0")
+					if cx == 2 and cy == 2: base_w = Color("#FFFDF4")
+					c = _jitter(base_w, 0.025, x, y, 11)
 				"sheep_face":
-					c = _jitter(Color("#D6BC9F"), 0.035, x, y, 12)
+					var sf_col: Color = Color("#928374") if y < 18 else Color("#7B6D60")
+					c = _jitter(sf_col, 0.03, x, y, 12)
 				"cow_hide":
-					# Manchas suaves coherentes sin cortes en aristas
-					var d1: float = Vector2(float(x) - 10.0, float(y) - 11.0).length()
-					var d2: float = Vector2(float(x) - 23.0, float(y) - 21.0).length()
-					var is_white_spot: bool = (d1 < 5.2 or d2 < 5.8)
-					var base_cow: Color = Color("#F2ECE2") if is_white_spot else Color("#44332A")
+					# Cuerpo marrón cálido con manchas crema amplias y legibles
+					var d1: float = Vector2(float(x) - 9.0, float(y) - 10.0).length()
+					var d2: float = Vector2(float(x) - 22.0, float(y) - 20.0).length()
+					var d3: float = Vector2(float(x) - 24.0, float(y) - 8.0).length()
+					var is_white_spot: bool = (d1 < 6.4 or d2 < 6.8 or d3 < 4.5)
+					var base_cow: Color = Color("#F8F1E3") if is_white_spot else Color("#7D5234")
 					c = _jitter(base_cow, 0.03, x, y, 15)
 				"cow_face":
-					c = _jitter(Color("#4A372E"), 0.03, x, y, 16)
+					var cf_spot: bool = Vector2(float(x) - 16.0, float(y) - 10.0).length() < 4.2
+					c = _jitter(Color("#F6EFE2") if cf_spot else Color("#72492D"), 0.03, x, y, 16)
 				"cow_snout":
 					c = _jitter(Color("#D8ACA8"), 0.03, x, y, 18)
 				"pig_skin":
@@ -578,44 +581,66 @@ static func get_item_icon(id: int) -> ImageTexture:
 			for x in range(6, 10):
 				img.set_pixel(x, y, fl1 if y <= 3 else fl2)
 	elif id >= 60 and id <= 68:
+		# Espadas con trazo grueso, filo luminoso y alto contraste
+		var hi_s: Color = col.lightened(0.32)
+		var mid_s: Color = col.lightened(0.08)
+		var sh_s: Color = col.darkened(0.24)
 		for i in range(5, 14):
-			img.set_pixel(i, 15 - i, col.lightened(0.15))
-			img.set_pixel(i - 1, 15 - i, col.darkened(0.15))
-		img.set_pixel(4, 11, Color("#6A4024")); img.set_pixel(3, 12, Color("#5C3920")); img.set_pixel(2, 13, Color("#402614"))
-		img.set_pixel(4, 10, Color("#F4B942")); img.set_pixel(5, 11, Color("#F4B942")); img.set_pixel(6, 12, Color("#F4B942"))
+			img.set_pixel(i, 15 - i, hi_s)
+			img.set_pixel(i - 1, 15 - i, mid_s)
+			if i < 13:
+				img.set_pixel(i, 16 - i, sh_s)
+		img.set_pixel(14, 1, hi_s); img.set_pixel(13, 1, hi_s); img.set_pixel(14, 2, mid_s)
+		img.set_pixel(4, 11, Color("#9B6434")); img.set_pixel(3, 12, Color("#845228")); img.set_pixel(2, 13, Color("#E8B93C")); img.set_pixel(2, 14, Color("#C9962B"))
+		img.set_pixel(3, 9, Color("#F8CA4D")); img.set_pixel(4, 10, Color("#FFE278")); img.set_pixel(5, 11, Color("#F8CA4D")); img.set_pixel(6, 12, Color("#F8CA4D")); img.set_pixel(7, 13, Color("#C8922E"))
 	elif id >= 70 and id <= 78:
-		for i in range(4, 14): img.set_pixel(i, 15 - i, Color("#7A4E2D"))
-		for x in range(3, 12):
-			img.set_pixel(x, 3, col.lightened(0.12)); img.set_pixel(x, 4, col.darkened(0.18))
-		for y in range(4, 10):
-			img.set_pixel(11, y, col.lightened(0.12)); img.set_pixel(12, y, col.darkened(0.18))
+		# Picos con mango doble y cabeza luminosa gruesa
+		for i in range(3, 13):
+			img.set_pixel(i, 15 - i, Color("#B47A46"))
+			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
+		for x in range(3, 13):
+			img.set_pixel(x, 2, col.lightened(0.30)); img.set_pixel(x, 3, col.lightened(0.08)); img.set_pixel(x, 4, col.darkened(0.22))
+		for y in range(3, 11):
+			img.set_pixel(11, y, col.lightened(0.26)); img.set_pixel(12, y, col.lightened(0.06)); img.set_pixel(13, y, col.darkened(0.22))
 	elif id >= 80 and id <= 89 and id != 88:
-		for i in range(4, 14): img.set_pixel(i, 15 - i, Color("#7A4E2D"))
-		for y in range(3, 9):
-			for x in range(7, 13):
-				img.set_pixel(x, y, col.lightened(0.10) if x >= 10 else col.darkened(0.16))
+		# Hachas con mango doble y filo brillante
+		for i in range(3, 13):
+			img.set_pixel(i, 15 - i, Color("#B47A46"))
+			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
+		for y in range(2, 10):
+			for x in range(7, 14):
+				var ax_c: Color = col.lightened(0.30) if x >= 11 else (col.lightened(0.06) if x >= 9 else col.darkened(0.20))
+				img.set_pixel(x, y, ax_c)
 	elif id >= 110 and id <= 115:
-		# Palas
-		for i in range(3, 11): img.set_pixel(i, 15 - i, Color("#7A4E2D"))
-		for y in range(2, 7):
-			for x in range(9, 14):
-				img.set_pixel(x, y, col.lightened(0.12) if (x + y) % 2 == 0 else col.darkened(0.14))
+		# Palas con trazo grueso y pala luminosa
+		for i in range(2, 11):
+			img.set_pixel(i, 15 - i, Color("#B47A46"))
+			img.set_pixel(i + 1, 15 - i, Color("#7A4E2A"))
+		for y in range(2, 8):
+			for x in range(8, 14):
+				var sh_c: Color = col.lightened(0.30) if (x >= 11 or y <= 3) else col.lightened(0.04)
+				img.set_pixel(x, y, sh_c)
 	elif id >= 120 and id <= 125:
-		# Azadas
-		for i in range(4, 14): img.set_pixel(i, 15 - i, Color("#7A4E2D"))
-		for x in range(5, 12):
-			img.set_pixel(x, 3, col.lightened(0.14)); img.set_pixel(x, 4, col.darkened(0.18))
+		# Azadas con mango doble y hoja definida
+		for i in range(3, 13):
+			img.set_pixel(i, 15 - i, Color("#B47A46"))
+			img.set_pixel(i - 1, 15 - i, Color("#7A4E2A"))
+		for x in range(4, 13):
+			img.set_pixel(x, 2, col.lightened(0.30)); img.set_pixel(x, 3, col.lightened(0.08)); img.set_pixel(x, 4, col.darkened(0.20))
+		img.set_pixel(4, 5, col.lightened(0.18)); img.set_pixel(5, 5, col.darkened(0.16))
 	elif id == 126:
-		# Arco
-		for y in range(3, 13):
-			img.set_pixel(5, y, Color("#E4E0D4"))
-			var bx: int = 11 if (y >= 6 and y <= 9) else (9 if (y == 4 or y == 5 or y == 10 or y == 11) else 7)
-			img.set_pixel(bx, y, Color("#8E582C")); img.set_pixel(bx - 1, y, Color("#6C4220"))
+		# Arco brillante y bien definido
+		for y in range(2, 14):
+			img.set_pixel(4, y, Color("#F4F0E4"))
+			var bx: int = 12 if (y >= 5 and y <= 10) else (10 if (y == 3 or y == 4 or y == 11 or y == 12) else 7)
+			img.set_pixel(bx, y, Color("#C68646")); img.set_pixel(bx - 1, y, Color("#985E2C")); img.set_pixel(bx - 2, y, Color("#6C4220"))
 	elif id == 127:
-		# Flecha
-		for i in range(3, 13): img.set_pixel(i, 15 - i, Color("#9C6838"))
-		img.set_pixel(12, 3, Color("#C4CEDB")); img.set_pixel(11, 3, Color("#C4CEDB")); img.set_pixel(12, 4, Color("#C4CEDB"))
-		img.set_pixel(3, 12, Color("#F4F0E8")); img.set_pixel(4, 13, Color("#F4F0E8"))
+		# Flecha de alto contraste
+		for i in range(3, 13):
+			img.set_pixel(i, 15 - i, Color("#C68A4E"))
+			img.set_pixel(i, 14 - i, Color("#8E5A2C"))
+		img.set_pixel(13, 2, Color("#EAF2FA")); img.set_pixel(12, 2, Color("#C4CEDB")); img.set_pixel(13, 3, Color("#C4CEDB")); img.set_pixel(11, 2, Color("#EAF2FA")); img.set_pixel(13, 4, Color("#9BA8B8"))
+		img.set_pixel(2, 12, Color("#FFFDF6")); img.set_pixel(3, 13, Color("#FFFDF6")); img.set_pixel(4, 13, Color("#D8D2C6"))
 	elif id == 128:
 		# Cubo de Hierro
 		for y in range(4, 14):

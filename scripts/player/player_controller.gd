@@ -634,42 +634,68 @@ func start_mine_or_attack() -> void:
 		return
 	var is_sword: bool = has_held and sel_id >= 60 and sel_id <= 68
 	var extra_reach: float = float(sel_id - 60) * 0.22 if is_sword else 0.0
-	ray.target_position = Vector3(0.0, 0.0, -(5.6 + extra_reach))
+	var attack_reach: float = 5.6 + extra_reach
+	ray.target_position = Vector3(0.0, 0.0, -attack_reach)
 	ray.force_raycast_update()
+	var target_mob: Object = null
+	var hit_pos: Vector3 = camera.global_position - camera.global_transform.basis.z * 2.4
 	if ray.is_colliding():
 		var col: Object = ray.get_collider()
 		if col != null and col.has_method("take_damage"):
-			var combo_idx: int = 0
-			if is_sword:
-				if _combo_window > 0.0:
-					_combo_step = (_combo_step % 3) + 1
-				else:
-					_combo_step = 1
-				_combo_window = 0.7
-				combo_idx = _combo_step
-			var air_crit: bool = (not is_on_floor() and velocity.y < -0.5)
-			var combo_crit: bool = (combo_idx == 3)
-			var crit_mult: float = (1.4 if combo_crit else 1.0) * (1.25 if air_crit else 1.0)
-			var dmg: float = ((_get_sword_damage(sel_id) if has_held else 14.0) + get_rpg_dmg_bonus()) * crit_mult
-			var push: Vector3 = -camera.global_transform.basis.z
-			push.y = 0.0
-			col.call("take_damage", dmg, push.normalized())
-			if combo_crit:
-				GameState.play_sfx("combo_crit")
-				trigger_cam_shake(0.095, 0.18)
-				if world != null:
-					var hit_p: Vector3 = ray.get_collision_point()
-					world.spawn_block_particles(hit_p, Color("#78FFF6"), 14)
-					world.spawn_block_particles(hit_p + Vector3(0.0, 0.25, 0.0), Color("#FFE266"), 10)
-				emit_signal("notify_corner", "¡Combo x3 Crítico! (%.0f)" % dmg)
+			target_mob = col
+			hit_pos = ray.get_collision_point()
+	# Prioridad absoluta al combate frontal: buscar enemigos en cono frontal antes de minar bloques detrás
+	if target_mob == null:
+		var cam_pos: Vector3 = camera.global_position
+		var cam_fwd: Vector3 = (-camera.global_transform.basis.z).normalized()
+		var cone_dot: float = 0.76 if is_sword else 0.88
+		var best_d: float = attack_reach + 0.35
+		for m_raw in get_tree().get_nodes_in_group("voxel_mobs"):
+			if not (m_raw is VoxelMob):
+				continue
+			var vm: VoxelMob = m_raw as VoxelMob
+			if vm.state == VoxelMob.FSM.DEAD or vm.mob_type == "orange_cat" or vm.decorative_mode:
+				continue
+			var mob_center: Vector3 = vm.global_position + Vector3(0.0, 0.85, 0.0)
+			var to_m: Vector3 = mob_center - cam_pos
+			var dist_m: float = to_m.length()
+			if dist_m > 0.05 and dist_m < best_d:
+				if (to_m / dist_m).dot(cam_fwd) >= cone_dot:
+					best_d = dist_m
+					target_mob = vm
+					hit_pos = mob_center
+	if target_mob != null:
+		var combo_idx: int = 0
+		if is_sword:
+			if _combo_window > 0.0:
+				_combo_step = (_combo_step % 3) + 1
 			else:
-				trigger_cam_shake(0.075 if air_crit else 0.035, 0.15 if air_crit else 0.09)
-				if air_crit:
-					emit_signal("notify_corner", "¡Golpe Crítico! (%.0f)" % dmg)
-			if fp_hand != null:
-				fp_hand.trigger_swing(combo_idx)
-			return
-	elif is_sword:
+				_combo_step = 1
+			_combo_window = 0.7
+			combo_idx = _combo_step
+		var air_crit: bool = (not is_on_floor() and velocity.y < -0.5)
+		var combo_crit: bool = (combo_idx == 3)
+		var crit_mult: float = (1.4 if combo_crit else 1.0) * (1.25 if air_crit else 1.0)
+		var dmg: float = ((_get_sword_damage(sel_id) if has_held else 14.0) + get_rpg_dmg_bonus()) * crit_mult
+		var push: Vector3 = -camera.global_transform.basis.z
+		push.y = 0.0
+		target_mob.call("take_damage", dmg, push.normalized())
+		if combo_crit:
+			GameState.play_sfx("combo_crit")
+			trigger_cam_shake(0.095, 0.18)
+			if world != null:
+				world.spawn_block_particles(hit_pos, Color("#78FFF6"), 14)
+				world.spawn_block_particles(hit_pos + Vector3(0.0, 0.25, 0.0), Color("#FFE266"), 10)
+			emit_signal("notify_corner", "¡Combo x3 Crítico! (%.0f)" % dmg)
+		else:
+			trigger_cam_shake(0.075 if air_crit else 0.035, 0.15 if air_crit else 0.09)
+			if air_crit:
+				emit_signal("notify_corner", "¡Golpe Crítico! (%.0f)" % dmg)
+		if fp_hand != null:
+			fp_hand.trigger_swing(combo_idx)
+		return
+	if is_sword:
+		# Con espada equipada nunca minamos bloques ni mostramos advertencias de pico
 		if _combo_window > 0.0:
 			_combo_step = (_combo_step % 3) + 1
 		else:

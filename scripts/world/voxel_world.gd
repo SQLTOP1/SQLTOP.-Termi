@@ -95,6 +95,9 @@ var chunks: Dictionary = {} # Vector2i -> Dictionary
 var world_edits: Dictionary = {} # "x,y,z" -> int
 var chest_storage: Dictionary = {} # "x,y,z" -> Array[Dictionary]
 var light_fx_nodes: Dictionary = {} # "x,y,z" -> Node3D
+const MAX_CHUNK_UPLOADS_PER_FRAME: int = 2
+const MAX_DYNAMIC_LIGHTS: int = 4
+var _dirty_rebuild_queue: Array[Vector2i] = []
 var _torch_light_pool: Array[OmniLight3D] = []
 var _light_pool_t: float = 0.0
 var _light_sources: Dictionary = {} # "x,y,z" -> Dictionary {pos, col, rng, eng}
@@ -176,9 +179,10 @@ uniform sampler2D atlas_tex : source_color, filter_nearest, repeat_disable;
 uniform float atlas_tiles = 40.0;
 void fragment() {
 	float tile_w = 1.0 / atlas_tiles;
-	float inset = 0.0045;
+	float pad_u = 2.0 / 36.0;
+	float inner_u = 32.0 / 36.0;
 	vec2 fuv = clamp(fract(UV), 0.0, 1.0);
-	vec2 local_uv = fuv * (1.0 - inset * 2.0) + inset;
+	vec2 local_uv = fuv * inner_u + pad_u;
 	vec2 atlas_uv = vec2((UV2.x + local_uv.x) * tile_w, local_uv.y);
 	vec3 tex_col = textureLod(atlas_tex, atlas_uv, 0.0).rgb;
 	ALBEDO = tex_col * COLOR.rgb;
@@ -255,7 +259,7 @@ void fragment() {
 	if f_tex_res is Texture2D:
 		foliage_mat.set_shader_parameter("foliage_tex", f_tex_res)
 	foliage_mat.set_shader_parameter("day_tint", Color(1.0, 0.98, 0.92, 1.0))
-	for _li in range(6):
+	for _li in range(MAX_DYNAMIC_LIGHTS):
 		var pl := OmniLight3D.new()
 		pl.shadow_enabled = false
 		pl.visible = false
@@ -444,14 +448,23 @@ func _process(delta: float) -> void:
 		var day_f: float = clampf((sin(ang) + 0.18) * 1.4, 0.0, 1.0)
 		foliage_mat.set_shader_parameter("day_tint", Color(0.46, 0.58, 0.78, 1.0).lerp(Color(1.0, 0.98, 0.92, 1.0), day_f))
 
-	# 1. Aplicar máximo 1 chunk terminado desde WorkerThreadPool al árbol principal por frame (60 FPS sin tirones)
-	var finished_payload: Dictionary = {}
-	_mutex.lock()
-	if not _ready_queue.is_empty():
-		finished_payload = _ready_queue.pop_front()
-	_mutex.unlock()
-	if not finished_payload.is_empty():
+	# 1. Subir máximo MAX_CHUNK_UPLOADS_PER_FRAME (2) chunks por frame entre vecinos sucios y WorkerThreadPool (60 FPS sin congelamientos)
+	var uploads_left: int = MAX_CHUNK_UPLOADS_PER_FRAME
+	while uploads_left > 0 and not _dirty_rebuild_queue.is_empty():
+		var dirty_c: Vector2i = _dirty_rebuild_queue.pop_front()
+		if chunks.has(dirty_c):
+			_rebuild_chunk_sync(dirty_c)
+			uploads_left -= 1
+	while uploads_left > 0:
+		var finished_payload: Dictionary = {}
+		_mutex.lock()
+		if not _ready_queue.is_empty():
+			finished_payload = _ready_queue.pop_front()
+		_mutex.unlock()
+		if finished_payload.is_empty():
+			break
 		_apply_chunk_payload(finished_payload)
+		uploads_left -= 1
 
 	if focus_target == null or not is_instance_valid(focus_target):
 		return
@@ -664,9 +677,8 @@ func _recycle_chunk(coord: Vector2i) -> void:
 		var col_node: CollisionShape3D = ch["col"]
 		col_node.shape = null
 	var cl_list: Array = ch.get("cave_lights", [])
-	for ln in cl_list:
-		if is_instance_valid(ln):
-			(ln as Node).queue_free()
+	for lk_raw in cl_list:
+		_light_sources.erase(str(lk_raw))
 	ch["cave_lights"] = []
 
 	var root_n: Node3D = ch["root"]
@@ -692,9 +704,8 @@ func _apply_chunk_payload(payload: Dictionary) -> void:
 	if chunks.has(coord):
 		ch = chunks[coord]
 		var old_lights: Array = ch.get("cave_lights", [])
-		for ln in old_lights:
-			if is_instance_valid(ln):
-				(ln as Node).queue_free()
+		for lk_raw in old_lights:
+			_light_sources.erase(str(lk_raw))
 		ch["cave_lights"] = []
 	else:
 		ch = _acquire_chunk_nodes()
@@ -741,25 +752,20 @@ func _apply_chunk_payload(payload: Dictionary) -> void:
 		var col_node: CollisionShape3D = ch["col"]
 		col_node.shape = new_shape
 
-	# Luces bioluminiscentes / lava ligeras en cuevas (sin sombras, máx 2 por chunk)
-	var root_n: Node3D = ch["root"]
+	# Luces bioluminiscentes / lava en cuevas registradas en el pool fijo de 4 OmniLight3D
 	var cave_l_pos: Array = payload["cave_light_positions"]
 	var new_lights: Array = []
 	for lp_raw in cave_l_pos:
 		var lp: Vector3 = lp_raw
-		var ol := OmniLight3D.new()
-		ol.position = lp
-		if lp.y <= 6.2:
-			ol.light_color = Color("#FF6A24")
-			ol.light_energy = 2.0
-			ol.omni_range = 10.5
-		else:
-			ol.light_color = Color("#48F0E8") if (int(lp.x + lp.z) % 2 == 0) else Color("#B47CFF")
-			ol.light_energy = 1.65
-			ol.omni_range = 9.5
-		ol.shadow_enabled = false
-		root_n.add_child(ol)
-		new_lights.append(ol)
+		var lkey: String = "cave_%d_%d_%d" % [int(lp.x), int(lp.y), int(lp.z)]
+		var is_lava: bool = lp.y <= 6.2
+		_light_sources[lkey] = {
+			"pos": lp,
+			"col": Color("#FF6A24") if is_lava else (Color("#48F0E8") if (int(lp.x + lp.z) % 2 == 0) else Color("#B47CFF")),
+			"rng": 10.5 if is_lava else 9.5,
+			"eng": 1.9 if is_lava else 1.55
+		}
+		new_lights.append(lkey)
 	ch["cave_lights"] = new_lights
 
 	# Cofres persistentes con botín real en estructuras Hytale y ruinas del desierto
@@ -2171,16 +2177,16 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 		break_plant_above(pos, null)
 		_break_supported_torches(pos)
 
-	# Reconstruir inmediatamente este chunk y el chunk vecino afectado si se editó un borde
+	# Reconstruir inmediatamente solo el chunk editado; distribuir vecinos de borde en la cola por frame (cero tirones)
 	_rebuild_chunk_sync(c)
 	if lx == 0:
-		_rebuild_chunk_sync(Vector2i(c.x - 1, c.y))
+		_enqueue_dirty_chunk(Vector2i(c.x - 1, c.y))
 	elif lx == CS - 1:
-		_rebuild_chunk_sync(Vector2i(c.x + 1, c.y))
+		_enqueue_dirty_chunk(Vector2i(c.x + 1, c.y))
 	if lz == 0:
-		_rebuild_chunk_sync(Vector2i(c.x, c.y - 1))
+		_enqueue_dirty_chunk(Vector2i(c.x, c.y - 1))
 	elif lz == CS - 1:
-		_rebuild_chunk_sync(Vector2i(c.x, c.y + 1))
+		_enqueue_dirty_chunk(Vector2i(c.x, c.y + 1))
 
 func break_plant_above(pos: Vector3i, player_ref: Node3D = null) -> void:
 	var c := Vector2i(floori(float(pos.x) / float(CS)), floori(float(pos.z) / float(CS)))
@@ -2218,6 +2224,10 @@ func break_plant_above(pos: Vector3i, player_ref: Node3D = null) -> void:
 			kept.append(item)
 	if removed:
 		ch["plants"] = kept
+
+func _enqueue_dirty_chunk(coord: Vector2i) -> void:
+	if chunks.has(coord) and not _dirty_rebuild_queue.has(coord):
+		_dirty_rebuild_queue.append(coord)
 
 func _rebuild_chunk_sync(coord: Vector2i) -> void:
 	if not chunks.has(coord):
@@ -2276,33 +2286,35 @@ func set_voxel_raw_if_air(pos: Vector3i, val: int) -> void:
 
 func _place_light_fx(cell: Vector3i, col: Color, rng: float, eng: float, with_smoke: bool = false) -> void:
 	var k: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
+	var lpos := Vector3(float(cell.x) + 0.5, float(cell.y) + 0.60, float(cell.z) + 0.5)
+	_light_sources[k] = {
+		"pos": lpos,
+		"col": col,
+		"rng": rng,
+		"eng": eng
+	}
+	if not with_smoke:
+		return
 	if light_fx_nodes.has(k) and is_instance_valid(light_fx_nodes[k]):
 		return
 	var holder := Node3D.new()
 	holder.position = Vector3(float(cell.x) + 0.5, float(cell.y) + 0.55, float(cell.z) + 0.5)
-	var l := OmniLight3D.new()
-	l.light_color = col
-	l.light_energy = eng
-	l.omni_range = rng
-	l.shadow_enabled = false
-	holder.add_child(l)
-	if with_smoke:
-		var p := CPUParticles3D.new()
-		p.amount = 6
-		p.lifetime = 0.55
-		p.direction = Vector3(0.0, 1.0, 0.0)
-		p.spread = 16.0
-		p.gravity = Vector3(0.0, 0.45, 0.0)
-		p.initial_velocity_min = 0.25
-		p.initial_velocity_max = 0.55
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.055, 0.055, 0.055)
-		var pm := StandardMaterial3D.new()
-		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pm.albedo_color = Color("#FFAA33")
-		bm.material = pm
-		p.mesh = bm
-		holder.add_child(p)
+	var p := CPUParticles3D.new()
+	p.amount = 6
+	p.lifetime = 0.55
+	p.direction = Vector3(0.0, 1.0, 0.0)
+	p.spread = 16.0
+	p.gravity = Vector3(0.0, 0.45, 0.0)
+	p.initial_velocity_min = 0.25
+	p.initial_velocity_max = 0.55
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.055, 0.055, 0.055)
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.albedo_color = Color("#FFAA33")
+	bm.material = pm
+	p.mesh = bm
+	holder.add_child(p)
 	add_child(holder)
 	light_fx_nodes[k] = holder
 

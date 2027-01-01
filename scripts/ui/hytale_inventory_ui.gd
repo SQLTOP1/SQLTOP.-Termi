@@ -78,6 +78,17 @@ func setup(p: PlayerController, recipes_ref: Array) -> void:
 	_build_ui()
 	refresh_all()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		set_viewport_active(visible)
+
+func set_viewport_active(active: bool) -> void:
+	var mode: SubViewport.UpdateMode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if _sub_vp != null:
+		_sub_vp.render_target_update_mode = mode
+	if _craft_vp != null:
+		_craft_vp.render_target_update_mode = mode
+
 func _process(delta: float) -> void:
 	if not visible:
 		return
@@ -205,7 +216,7 @@ func _build_ui() -> void:
 	_sub_vp.own_world_3d = true
 	_sub_vp.transparent_bg = true
 	_sub_vp.msaa_3d = Viewport.MSAA_DISABLED
-	_sub_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_sub_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_sub_vp.size = Vector2i(230, 290)
 	_vp_container.add_child(_sub_vp)
 
@@ -531,7 +542,7 @@ func _build_ui() -> void:
 	_craft_vp.own_world_3d = true
 	_craft_vp.transparent_bg = true
 	_craft_vp.msaa_3d = Viewport.MSAA_DISABLED
-	_craft_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_craft_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_craft_vp.size = Vector2i(140, 120)
 	_craft_vp_container.add_child(_craft_vp)
 
@@ -837,10 +848,10 @@ func _build_3d_character_stage() -> void:
 	_sub_vp.add_child(we)
 
 	var cam := Camera3D.new()
-	cam.position = Vector3(0.0, 1.05, 2.58)
-	cam.fov = 37.0
+	cam.position = Vector3(0.0, 1.02, 3.35)
+	cam.fov = 36.0
 	_sub_vp.add_child(cam)
-	cam.look_at(Vector3(0.0, 0.98, 0.0), Vector3.UP)
+	cam.look_at(Vector3(0.0, 0.94, 0.0), Vector3.UP)
 
 	var sun := DirectionalLight3D.new()
 	sun.light_energy = 1.32
@@ -1200,38 +1211,175 @@ func _rebuild_3d_craft_preview(item_id: int) -> void:
 		_craft_item_pivot.add_child(boss_m)
 		return
 
-	# 7. Armaduras 3D (Casco, Peto, Pantalón, Botas)
+	# 6b. Palas 3D (110..115)
+	if item_id >= 110 and item_id <= 115:
+		var sh_h := _mk_box(Vector3(0.08, 0.72, 0.08), wood_c, 0.82)
+		sh_h.position = Vector3(0.0, -0.10, 0.0)
+		_craft_item_pivot.add_child(sh_h)
+		var sh_col := _mk_box(Vector3(0.12, 0.08, 0.12), dark_c, 0.65)
+		sh_col.position = Vector3(0.0, 0.16, 0.0)
+		_craft_item_pivot.add_child(sh_col)
+		var sh_b1 := _mk_box(Vector3(0.30, 0.28, 0.07), col_m, 0.32)
+		sh_b1.position = Vector3(0.0, 0.30, 0.0)
+		_craft_item_pivot.add_child(sh_b1)
+		var sh_b2 := _mk_box(Vector3(0.20, 0.12, 0.06), col_m.lightened(0.16), 0.28)
+		sh_b2.position = Vector3(0.0, 0.46, 0.0)
+		_craft_item_pivot.add_child(sh_b2)
+		return
+
+	# 6c. Azadas 3D (120..125)
+	if item_id >= 120 and item_id <= 125:
+		var ho_h := _mk_box(Vector3(0.08, 0.76, 0.08), wood_c, 0.82)
+		ho_h.position = Vector3(0.0, -0.06, 0.0)
+		_craft_item_pivot.add_child(ho_h)
+		var ho_top := _mk_box(Vector3(0.42, 0.11, 0.10), col_m, 0.34)
+		ho_top.position = Vector3(0.16, 0.30, 0.0)
+		_craft_item_pivot.add_child(ho_top)
+		var ho_tip := _mk_box(Vector3(0.11, 0.20, 0.09), col_m.lightened(0.14), 0.30)
+		ho_tip.position = Vector3(0.33, 0.20, 0.0)
+		ho_tip.rotation_degrees = Vector3(0.0, 0.0, -14.0)
+		_craft_item_pivot.add_child(ho_tip)
+		return
+
+	# 6d. Arco de Caza 3D (126)
+	if item_id == 126:
+		var b_grip := _mk_box(Vector3(0.10, 0.24, 0.10), dark_c, 0.78)
+		b_grip.position = Vector3(0.14, 0.0, 0.0)
+		_craft_item_pivot.add_child(b_grip)
+		var b_up := _mk_box(Vector3(0.08, 0.38, 0.08), wood_c, 0.75)
+		b_up.position = Vector3(0.04, 0.28, 0.0)
+		b_up.rotation_degrees = Vector3(0.0, 0.0, 28.0)
+		_craft_item_pivot.add_child(b_up)
+		var b_dn := _mk_box(Vector3(0.08, 0.38, 0.08), wood_c, 0.75)
+		b_dn.position = Vector3(0.04, -0.28, 0.0)
+		b_dn.rotation_degrees = Vector3(0.0, 0.0, -28.0)
+		_craft_item_pivot.add_child(b_dn)
+		var b_str := _mk_box(Vector3(0.025, 0.86, 0.025), Color("#EFECE4"), 0.50)
+		b_str.position = Vector3(-0.08, 0.0, 0.0)
+		_craft_item_pivot.add_child(b_str)
+		return
+
+	# 6e. Flechas 3D (127)
+	if item_id == 127:
+		for ai in range(2):
+			var a_root := Node3D.new()
+			a_root.rotation_degrees = Vector3(0.0, 0.0, -24.0 if ai == 0 else 18.0)
+			a_root.position = Vector3(-0.06 if ai == 0 else 0.06, 0.0, 0.04 if ai == 0 else -0.04)
+			_craft_item_pivot.add_child(a_root)
+			var shaft := _mk_box(Vector3(0.05, 0.72, 0.05), wood_c, 0.80)
+			a_root.add_child(shaft)
+			var head_a := _mk_box(Vector3(0.14, 0.16, 0.06), Color("#D2DCE6"), 0.28)
+			head_a.position = Vector3(0.0, 0.38, 0.0)
+			a_root.add_child(head_a)
+			var fletch := _mk_box(Vector3(0.16, 0.14, 0.04), Color("#F6F2EA"), 0.65)
+			fletch.position = Vector3(0.0, -0.32, 0.0)
+			a_root.add_child(fletch)
+		return
+
+	# 6f. Bastón de Prisma 3D (148)
+	if item_id == 148:
+		var st_shaft := _mk_box(Vector3(0.09, 0.80, 0.09), Color("#36264A"), 0.45)
+		st_shaft.position = Vector3(0.0, -0.10, 0.0)
+		_craft_item_pivot.add_child(st_shaft)
+		var st_ring := _mk_box(Vector3(0.18, 0.08, 0.18), Color("#E5C267"), 0.28)
+		st_ring.position = Vector3(0.0, 0.22, 0.0)
+		_craft_item_pivot.add_child(st_ring)
+		var st_orb := _mk_emissive_box(Vector3(0.24, 0.24, 0.24), Color("#5CF8FF"), 2.4)
+		st_orb.position = Vector3(0.0, 0.42, 0.0)
+		st_orb.rotation_degrees = Vector3(35.0, 45.0, 20.0)
+		_craft_item_pivot.add_child(st_orb)
+		return
+
+	# 6g. Palos de Madera 3D (24)
+	if item_id == 24:
+		var s_ang: Array = [[-22.0, Vector3(-0.08, 0.0, 0.04)], [16.0, Vector3(0.08, -0.02, -0.04)], [-4.0, Vector3(0.0, 0.03, 0.0)]]
+		for sa_raw in s_ang:
+			var sa: Array = sa_raw
+			var st_m := _mk_box(Vector3(0.09, 0.72, 0.09), wood_c, 0.82)
+			st_m.position = sa[1]
+			st_m.rotation_degrees = Vector3(0.0, 0.0, float(sa[0]))
+			_craft_item_pivot.add_child(st_m)
+		return
+
+	# 7. Armaduras 3D con relieve, biseles y ribetes dorados/metálicos (Casco, Peto, Pantalón, Botas)
 	if item_id >= 130 and item_id <= 145:
+		var trim_c: Color = Color("#E8C45A") if item_id >= 138 else col_m.lightened(0.26)
+		var dark_trim: Color = col_m.darkened(0.32)
 		var slot_mod: int = (item_id - 130) % 4
-		if slot_mod == 0: # Casco
-			var hm := _mk_box(Vector3(0.54, 0.42, 0.54), col_m, 0.38)
+		if slot_mod == 0: # Casco con visera y cresta 3D
+			var hm := _mk_box(Vector3(0.54, 0.44, 0.54), col_m, 0.34)
 			_craft_item_pivot.add_child(hm)
-		elif slot_mod == 1: # Peto
-			var ch := _mk_box(Vector3(0.54, 0.60, 0.30), col_m, 0.38)
+			var hm_rim := _mk_box(Vector3(0.58, 0.08, 0.58), trim_c, 0.28)
+			hm_rim.position = Vector3(0.0, -0.14, 0.0)
+			_craft_item_pivot.add_child(hm_rim)
+			var hm_visor := _mk_box(Vector3(0.36, 0.14, 0.08), dark_trim, 0.45)
+			hm_visor.position = Vector3(0.0, -0.02, 0.25)
+			_craft_item_pivot.add_child(hm_visor)
+			var hm_crest := _mk_box(Vector3(0.10, 0.12, 0.48), trim_c, 0.26)
+			hm_crest.position = Vector3(0.0, 0.25, 0.0)
+			_craft_item_pivot.add_child(hm_crest)
+		elif slot_mod == 1: # Peto con placa pectoral, hombreras biseladas y ribete
+			var ch := _mk_box(Vector3(0.54, 0.62, 0.30), col_m, 0.34)
 			_craft_item_pivot.add_child(ch)
-			var sl := _mk_box(Vector3(0.20, 0.20, 0.24), col_m, 0.38)
-			sl.position = Vector3(-0.34, 0.18, 0.0)
+			var plate := _mk_box(Vector3(0.42, 0.34, 0.34), col_m.lightened(0.16), 0.26)
+			plate.position = Vector3(0.0, 0.08, 0.0)
+			_craft_item_pivot.add_child(plate)
+			var crest := _mk_box(Vector3(0.16, 0.18, 0.37), trim_c, 0.24)
+			crest.position = Vector3(0.0, 0.08, 0.0)
+			_craft_item_pivot.add_child(crest)
+			var belt_ch := _mk_box(Vector3(0.56, 0.10, 0.33), dark_trim, 0.48)
+			belt_ch.position = Vector3(0.0, -0.22, 0.0)
+			_craft_item_pivot.add_child(belt_ch)
+			var sl := _mk_box(Vector3(0.22, 0.22, 0.28), col_m.lightened(0.10), 0.32)
+			sl.position = Vector3(-0.35, 0.18, 0.0)
 			_craft_item_pivot.add_child(sl)
-			var sr := _mk_box(Vector3(0.20, 0.20, 0.24), col_m, 0.38)
-			sr.position = Vector3(0.34, 0.18, 0.0)
+			var sr := _mk_box(Vector3(0.22, 0.22, 0.28), col_m.lightened(0.10), 0.32)
+			sr.position = Vector3(0.35, 0.18, 0.0)
 			_craft_item_pivot.add_child(sr)
-		elif slot_mod == 2: # Pantalón
-			var waist := _mk_box(Vector3(0.50, 0.18, 0.28), col_m, 0.42)
+			var sl_t := _mk_box(Vector3(0.24, 0.06, 0.30), trim_c, 0.26)
+			sl_t.position = Vector3(-0.35, 0.28, 0.0)
+			_craft_item_pivot.add_child(sl_t)
+			var sr_t := _mk_box(Vector3(0.24, 0.06, 0.30), trim_c, 0.26)
+			sr_t.position = Vector3(0.35, 0.28, 0.0)
+			_craft_item_pivot.add_child(sr_t)
+		elif slot_mod == 2: # Pantalón con cinturón, hebilla y rodilleras
+			var waist := _mk_box(Vector3(0.52, 0.18, 0.30), dark_trim, 0.42)
 			waist.position = Vector3(0.0, 0.22, 0.0)
 			_craft_item_pivot.add_child(waist)
-			var ll := _mk_box(Vector3(0.20, 0.46, 0.24), col_m, 0.42)
+			var buck := _mk_box(Vector3(0.14, 0.12, 0.34), trim_c, 0.28)
+			buck.position = Vector3(0.0, 0.22, 0.0)
+			_craft_item_pivot.add_child(buck)
+			var ll := _mk_box(Vector3(0.20, 0.46, 0.24), col_m, 0.38)
 			ll.position = Vector3(-0.14, -0.08, 0.0)
 			_craft_item_pivot.add_child(ll)
-			var lr := _mk_box(Vector3(0.20, 0.46, 0.24), col_m, 0.42)
+			var lr := _mk_box(Vector3(0.20, 0.46, 0.24), col_m, 0.38)
 			lr.position = Vector3(0.14, -0.08, 0.0)
 			_craft_item_pivot.add_child(lr)
-		else: # Botas
-			var bl := _mk_box(Vector3(0.22, 0.34, 0.30), col_m, 0.42)
-			bl.position = Vector3(-0.16, -0.06, 0.0)
+			var kl := _mk_box(Vector3(0.23, 0.12, 0.27), trim_c, 0.30)
+			kl.position = Vector3(-0.14, -0.06, 0.01)
+			_craft_item_pivot.add_child(kl)
+			var kr := _mk_box(Vector3(0.23, 0.12, 0.27), trim_c, 0.30)
+			kr.position = Vector3(0.14, -0.06, 0.01)
+			_craft_item_pivot.add_child(kr)
+		else: # Botas con ribete superior y suela reforzada
+			var bl := _mk_box(Vector3(0.22, 0.34, 0.30), col_m, 0.38)
+			bl.position = Vector3(-0.16, -0.04, 0.0)
 			_craft_item_pivot.add_child(bl)
-			var br := _mk_box(Vector3(0.22, 0.34, 0.30), col_m, 0.42)
-			br.position = Vector3(0.16, -0.06, 0.0)
+			var br := _mk_box(Vector3(0.22, 0.34, 0.30), col_m, 0.38)
+			br.position = Vector3(0.16, -0.04, 0.0)
 			_craft_item_pivot.add_child(br)
+			var cl := _mk_box(Vector3(0.25, 0.08, 0.32), trim_c, 0.28)
+			cl.position = Vector3(-0.16, 0.12, 0.0)
+			_craft_item_pivot.add_child(cl)
+			var cr := _mk_box(Vector3(0.25, 0.08, 0.32), trim_c, 0.28)
+			cr.position = Vector3(0.16, 0.12, 0.0)
+			_craft_item_pivot.add_child(cr)
+			var sl_b := _mk_box(Vector3(0.24, 0.07, 0.33), dark_trim, 0.65)
+			sl_b.position = Vector3(-0.16, -0.22, 0.01)
+			_craft_item_pivot.add_child(sl_b)
+			var sr_b := _mk_box(Vector3(0.24, 0.07, 0.33), dark_trim, 0.65)
+			sr_b.position = Vector3(0.16, -0.22, 0.01)
+			_craft_item_pivot.add_child(sr_b)
 		return
 
 	# 8. Bloque / Estación / Ítem genérico 3D con la textura real del ítem en todas sus caras

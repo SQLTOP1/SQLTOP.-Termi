@@ -50,6 +50,7 @@ var _smelt_dur: float = 1.6
 
 var chest_panel: PanelContainer = null
 var chest_grid: GridContainer = null
+var chest_inv_grid: GridContainer = null
 var _active_chest_cell: Vector3i = Vector3i.ZERO
 
 var trade_panel: PanelContainer = null
@@ -875,7 +876,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.1"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.2"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -971,7 +972,7 @@ func _build_modals(root: Control) -> void:
 	outer_v.add_child(hdr_row)
 
 	craft_title_lbl = Label.new()
-	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.1"
+	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.2"
 	craft_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_title_lbl.add_theme_font_size_override("font_size", 15)
 	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
@@ -1145,54 +1146,112 @@ func _build_modals(root: Control) -> void:
 	f_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	fv.add_child(f_close)
 
-	# 4. Panel Cofre Persistente (Cuadrícula visual de 20 slots)
+	# 4. Panel Cofre Unificado Estilo Hytale (27 slots de Cofre arriba + Mochila/Hotbar abajo con 1 toque)
 	chest_panel = PanelContainer.new()
-	chest_panel.z_index = 20
-	chest_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	chest_panel.offset_left = -220; chest_panel.offset_right = 220
-	chest_panel.offset_top = -195; chest_panel.offset_bottom = 195
+	chest_panel.z_index = 42
+	chest_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chest_panel.offset_left = 44; chest_panel.offset_right = -44
+	chest_panel.offset_top = 14; chest_panel.offset_bottom = -14
 	chest_panel.visible = false
-	_style_modal(chest_panel, Color("#B87B3A"))
+	var ch_bg := StyleBoxFlat.new()
+	ch_bg.bg_color = Color(0.068, 0.104, 0.156, 0.98)
+	ch_bg.border_color = Color("#E5C267")
+	ch_bg.set_border_width_all(2)
+	ch_bg.set_corner_radius_all(8)
+	ch_bg.set_content_margin_all(10)
+	chest_panel.add_theme_stylebox_override("panel", ch_bg)
 	root.add_child(chest_panel)
 
 	var chv := VBoxContainer.new()
+	chv.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chv.add_theme_constant_override("separation", 6)
 	chest_panel.add_child(chv)
-	var cht := Label.new(); cht.text = "COFRE DE ALMACENAMIENTO · 20 SLOTS"; cht.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cht.add_theme_color_override("font_color", Color("#F4B942"))
-	chv.add_child(cht)
 
-	var dep_row := HBoxContainer.new()
-	dep_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	dep_row.add_theme_constant_override("separation", 8)
-	chv.add_child(dep_row)
+	var ch_hdr := PanelContainer.new()
+	var ch_hsb := StyleBoxFlat.new()
+	ch_hsb.bg_color = Color(0.118, 0.176, 0.255, 0.98)
+	ch_hsb.border_color = Color(0.22, 0.30, 0.40, 0.90)
+	ch_hsb.set_border_width_all(1)
+	ch_hsb.set_corner_radius_all(5)
+	ch_hsb.set_content_margin_all(6)
+	ch_hdr.add_theme_stylebox_override("panel", ch_hsb)
+	chv.add_child(ch_hdr)
 
-	var b_dep := Button.new(); b_dep.text = "Depositar x1"
-	b_dep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_dep.pressed.connect(_deposit_into_chest)
-	dep_row.add_child(b_dep)
+	var ch_hdr_h := HBoxContainer.new()
+	ch_hdr_h.add_theme_constant_override("separation", 8)
+	ch_hdr.add_child(ch_hdr_h)
 
-	var b_qst := Button.new(); b_qst.text = "Guardar rápido"
-	b_qst.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_qst.modulate = Color("#7CE070")
+	var cht := Label.new()
+	cht.text = "COFRE DE ALMACENAMIENTO · 27 SLOTS (TOCA PARA TRANSFERIR)"
+	cht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cht.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cht.add_theme_font_size_override("font_size", 13)
+	cht.add_theme_color_override("font_color", Color("#E5C267"))
+	ch_hdr_h.add_child(cht)
+
+	var b_qst := Button.new()
+	b_qst.text = "Apilar rápido"
+	b_qst.custom_minimum_size = Vector2(118, 30)
+	b_qst.add_theme_font_size_override("font_size", 12)
+	var qsb := StyleBoxFlat.new()
+	qsb.bg_color = Color(0.18, 0.32, 0.24, 0.96)
+	qsb.border_color = Color("#66E88A")
+	qsb.set_border_width_all(1)
+	qsb.set_corner_radius_all(5)
+	b_qst.add_theme_stylebox_override("normal", qsb)
 	b_qst.pressed.connect(func() -> void:
 		player.quick_stack_to_nearby_chests()
 		_populate_chest()
 	)
-	dep_row.add_child(b_qst)
+	ch_hdr_h.add_child(b_qst)
 
-	var ch_center := CenterContainer.new()
-	ch_center.custom_minimum_size = Vector2(396, 240)
-	chv.add_child(ch_center)
-	chest_grid = GridContainer.new()
-	chest_grid.columns = 5
-	chest_grid.add_theme_constant_override("h_separation", 6)
-	chest_grid.add_theme_constant_override("v_separation", 6)
-	ch_center.add_child(chest_grid)
-
-	var ch_close := Button.new(); ch_close.text = "Cerrar"
+	var ch_close := Button.new()
+	ch_close.text = "✕"
+	ch_close.custom_minimum_size = Vector2(36, 30)
+	ch_close.add_theme_font_size_override("font_size", 14)
+	var xsb := StyleBoxFlat.new()
+	xsb.bg_color = Color("#4E1C24")
+	xsb.border_color = Color("#B84A58")
+	xsb.set_border_width_all(1)
+	xsb.set_corner_radius_all(5)
+	ch_close.add_theme_stylebox_override("normal", xsb)
 	ch_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
-	chv.add_child(ch_close)
+	ch_hdr_h.add_child(ch_close)
+
+	var ch_scroll := ScrollContainer.new()
+	ch_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ch_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	chv.add_child(ch_scroll)
+
+	var ch_body := VBoxContainer.new()
+	ch_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_body.add_theme_constant_override("separation", 8)
+	ch_scroll.add_child(ch_body)
+
+	var ch_top_wrap := CenterContainer.new()
+	ch_top_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_body.add_child(ch_top_wrap)
+	chest_grid = GridContainer.new()
+	chest_grid.columns = 9
+	chest_grid.add_theme_constant_override("h_separation", 4)
+	chest_grid.add_theme_constant_override("v_separation", 4)
+	ch_top_wrap.add_child(chest_grid)
+
+	var inv_sep_lbl := Label.new()
+	inv_sep_lbl.text = "TU MOCHILA Y HOTBAR (TOCA UN ÍTEM PARA GUARDARLO EN EL COFRE)"
+	inv_sep_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inv_sep_lbl.add_theme_font_size_override("font_size", 11)
+	inv_sep_lbl.add_theme_color_override("font_color", Color("#98AEC8"))
+	ch_body.add_child(inv_sep_lbl)
+
+	var ch_bot_wrap := CenterContainer.new()
+	ch_bot_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_body.add_child(ch_bot_wrap)
+	chest_inv_grid = GridContainer.new()
+	chest_inv_grid.columns = 9
+	chest_inv_grid.add_theme_constant_override("h_separation", 4)
+	chest_inv_grid.add_theme_constant_override("v_separation", 4)
+	ch_bot_wrap.add_child(chest_inv_grid)
 
 	# 5. Panel Comercio / Trueque con Aldeano
 	trade_panel = PanelContainer.new()
@@ -1237,7 +1296,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.1"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.2"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -1312,7 +1371,9 @@ func open_modal(target: ModalType) -> void:
 	# Máquina de estados única: cierra automáticamente cualquier otro panel antes de abrir el nuevo
 	if pause_panel != null: pause_panel.visible = false
 	if craft_panel != null: craft_panel.visible = false
-	if hytale_inv_ui != null: hytale_inv_ui.visible = false
+	if hytale_inv_ui != null:
+		hytale_inv_ui.visible = false
+		hytale_inv_ui.set_viewport_active(false)
 	if furnace_panel != null: furnace_panel.visible = false
 	if chest_panel != null: chest_panel.visible = false
 	if trade_panel != null: trade_panel.visible = false
@@ -1329,6 +1390,7 @@ func open_modal(target: ModalType) -> void:
 		ModalType.INVENTORY, ModalType.CRAFTING:
 			if hytale_inv_ui != null:
 				hytale_inv_ui.visible = true
+				hytale_inv_ui.set_viewport_active(true)
 				hytale_inv_ui.refresh_all()
 			elif craft_panel != null:
 				craft_panel.visible = true
@@ -1826,14 +1888,13 @@ func _open_chest(cell: Vector3i) -> void:
 	_active_chest_cell = cell
 	open_modal(ModalType.CHEST)
 
-func _deposit_into_chest() -> void:
-	if player == null or player.world == null:
+func _deposit_slot_into_chest(inv_idx: int) -> void:
+	if player == null or player.world == null or inv_idx < 0 or inv_idx >= player.inventory.size():
 		return
-	var it: Dictionary = player.inventory[player.selected_slot]
+	var it: Dictionary = player.inventory[inv_idx]
 	var iid: int = int(it.get("id", 0))
 	var icnt: int = int(it.get("count", 0))
 	if iid <= 0 or icnt <= 0:
-		_show_notice("Selecciona un ítem para depositar")
 		return
 	var arr: Array = player.world.get_chest_items(_active_chest_cell)
 	var stacked: bool = false
@@ -1841,17 +1902,55 @@ func _deposit_into_chest() -> void:
 		if entry_raw is Dictionary:
 			var entry: Dictionary = entry_raw
 			if int(entry.get("id", 0)) == iid:
-				entry["count"] = int(entry.get("count", 0)) + 1
+				entry["count"] = int(entry.get("count", 0)) + icnt
 				stacked = true
 				break
 	if not stacked:
-		if arr.size() >= 20:
-			_show_notice("Cofre lleno (20/20 slots)")
+		if arr.size() >= 27:
+			_show_notice("Cofre lleno (27/27 slots)")
 			return
-		arr.append({ "id": iid, "count": 1 })
-	player.consume_item(iid, 1)
+		arr.append({ "id": iid, "count": icnt })
+	if not GameState.creative_mode:
+		player.inventory[inv_idx] = { "id": 0, "count": 0 }
+		player.emit_signal("inventory_changed")
 	GameState.play_sfx("pop")
 	_populate_chest()
+
+func _make_hytale_chest_slot(iid: int, icnt: int, highlight_gold: bool) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(54, 48)
+	b.clip_contents = true
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.118, 0.168, 0.235, 0.96) if iid > 0 else Color(0.058, 0.090, 0.137, 0.94)
+	sb.border_color = Color("#E5C267") if highlight_gold else (Color(0.24, 0.34, 0.46, 0.92) if iid > 0 else Color(0.14, 0.20, 0.28, 0.72))
+	sb.set_border_width_all(2 if highlight_gold else 1)
+	sb.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	if iid > 0 and icnt > 0:
+		var ic := TextureRect.new()
+		ic.texture = TexFactory.get_item_icon(iid)
+		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ic.offset_left = 7; ic.offset_right = -7; ic.offset_top = 5; ic.offset_bottom = -8
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ic)
+		if icnt > 1 or GameState.creative_mode:
+			var cl := Label.new()
+			cl.text = str(icnt)
+			cl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+			cl.offset_left = -30; cl.offset_right = -3; cl.offset_top = -17; cl.offset_bottom = -1
+			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cl.add_theme_font_size_override("font_size", 11)
+			cl.add_theme_color_override("font_color", Color.WHITE)
+			cl.add_theme_color_override("font_outline_color", Color.BLACK)
+			cl.add_theme_constant_override("outline_size", 3)
+			cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(cl)
+	return b
 
 func _populate_chest() -> void:
 	if chest_grid == null or player == null or player.world == null:
@@ -1859,56 +1958,48 @@ func _populate_chest() -> void:
 	for c in chest_grid.get_children():
 		c.queue_free()
 	var arr: Array = player.world.get_chest_items(_active_chest_cell)
-	for slot_i in range(20):
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(70, 52)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.10, 0.13, 0.20, 0.88)
-		sb.border_color = Color("#B87B3A") if slot_i < arr.size() else Color(0.32, 0.36, 0.44, 0.45)
-		sb.set_border_width_all(2 if slot_i < arr.size() else 1)
-		sb.set_corner_radius_all(8)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
-		b.add_theme_stylebox_override("pressed", sb)
+	for slot_i in range(27):
+		var iid: int = 0
+		var icnt: int = 0
 		if slot_i < arr.size() and arr[slot_i] is Dictionary:
 			var entry: Dictionary = arr[slot_i]
-			var iid: int = int(entry.get("id", 0))
-			var icnt: int = int(entry.get("count", 0))
-			if iid > 0 and icnt > 0:
-				var ic := TextureRect.new()
-				ic.texture = TexFactory.get_item_icon(iid)
-				ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-				ic.offset_left = 10; ic.offset_right = -10; ic.offset_top = 6; ic.offset_bottom = -10
-				ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				b.add_child(ic)
-				var cl := Label.new()
-				cl.text = str(icnt)
-				cl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-				cl.offset_left = -28; cl.offset_right = -4; cl.offset_top = -17; cl.offset_bottom = -2
-				cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				cl.add_theme_font_size_override("font_size", 11)
-				cl.add_theme_color_override("font_color", Color.WHITE)
-				cl.add_theme_color_override("font_shadow_color", Color.BLACK)
-				cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				b.add_child(cl)
-				var idx: int = slot_i
-				b.pressed.connect(func() -> void:
-					var a_ref: Array = player.world.get_chest_items(_active_chest_cell)
-					if idx < a_ref.size():
-						var e_ref: Dictionary = a_ref[idx]
-						var cur_c: int = int(e_ref.get("count", 0))
-						if cur_c > 0:
-							e_ref["count"] = cur_c - 1
-							player.add_item(int(e_ref.get("id", 0)), 1)
-							if cur_c - 1 <= 0:
-								a_ref.remove_at(idx)
-							GameState.play_sfx("pop")
-							_populate_chest()
-				)
+			iid = int(entry.get("id", 0))
+			icnt = int(entry.get("count", 0))
+		var b: Button = _make_hytale_chest_slot(iid, icnt, false)
+		if iid > 0 and icnt > 0:
+			var cap_i: int = slot_i
+			var cap_id: int = iid
+			var cap_cnt: int = icnt
+			b.pressed.connect(func() -> void:
+				if cap_i < arr.size():
+					player.add_item(cap_id, cap_cnt)
+					arr.remove_at(cap_i)
+					GameState.play_sfx("pop")
+					_populate_chest()
+			)
 		chest_grid.add_child(b)
+	if chest_inv_grid == null:
+		return
+	for c2 in chest_inv_grid.get_children():
+		c2.queue_free()
+	# Mostrar mochila (9..35) arriba y hotbar (0..8) abajo para transferencia en 1 toque
+	var inv_order: Array[int] = []
+	for bi in range(PlayerController.HOTBAR_SIZE, player.inventory.size()):
+		inv_order.append(bi)
+	for hi in range(PlayerController.HOTBAR_SIZE):
+		inv_order.append(hi)
+	for idx: int in inv_order:
+		var it: Dictionary = player.inventory[idx]
+		var p_id: int = int(it.get("id", 0))
+		var p_cnt: int = int(it.get("count", 0))
+		var is_hb_sel: bool = (idx == player.selected_slot)
+		var pb: Button = _make_hytale_chest_slot(p_id, p_cnt, is_hb_sel)
+		if p_id > 0 and p_cnt > 0:
+			var cap_slot: int = idx
+			pb.pressed.connect(func() -> void:
+				_deposit_slot_into_chest(cap_slot)
+			)
+		chest_inv_grid.add_child(pb)
 
 func _open_trade() -> void:
 	if trade_list == null or player == null:

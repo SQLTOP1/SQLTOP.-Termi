@@ -207,8 +207,8 @@ func _build_name_tag(txt: String, y_height: float) -> void:
 	name_tag_lbl.text = txt
 	name_tag_lbl.position = Vector3(0.0, y_height, 0.0)
 	name_tag_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	name_tag_lbl.font_size = 26
-	name_tag_lbl.pixel_size = 0.0042
+	name_tag_lbl.font_size = 24
+	name_tag_lbl.pixel_size = 0.0028
 	name_tag_lbl.outline_size = 6
 	name_tag_lbl.outline_modulate = Color(0.08, 0.06, 0.04, 0.78)
 	name_tag_lbl.modulate = Color(1.0, 0.95, 0.85, 0.76)
@@ -220,8 +220,8 @@ func _build_alert_lbl(y_height: float) -> void:
 	alert_lbl.text = "!"
 	alert_lbl.position = Vector3(0.0, y_height, 0.0)
 	alert_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	alert_lbl.font_size = 42
-	alert_lbl.pixel_size = 0.0052
+	alert_lbl.font_size = 34
+	alert_lbl.pixel_size = 0.0034
 	alert_lbl.outline_size = 8
 	alert_lbl.outline_modulate = Color(0.06, 0.06, 0.10, 0.95)
 	alert_lbl.visible = false
@@ -1032,10 +1032,15 @@ func _physics_process(delta: float) -> void:
 			name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.025
 		elif player_ref != null and is_instance_valid(player_ref):
 			var d_tag: float = global_position.distance_to(player_ref.global_position)
-			var alpha: float = clampf((11.0 - d_tag) / 3.0, 0.0, 1.0) * 0.78
-			name_tag_lbl.visible = alpha > 0.02
-			name_tag_lbl.modulate.a = alpha
-			name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.02
+			if d_tag < 1.5:
+				name_tag_lbl.visible = false
+			else:
+				var alpha: float = clampf((10.5 - d_tag) / 3.0, 0.0, 1.0) * 0.76
+				name_tag_lbl.visible = alpha > 0.02
+				name_tag_lbl.modulate.a = alpha
+				name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.02
+			if alert_lbl != null and _alert_hide_t > 0.0:
+				alert_lbl.visible = d_tag >= 1.25
 
 	if _quartz_orbit != null:
 		_quartz_orbit.rotation.y += delta * 2.4

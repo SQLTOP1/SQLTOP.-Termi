@@ -296,11 +296,12 @@ func _build_torch(is_prism: bool, is_lantern: bool = false) -> void:
 	_attach_hand_light(lcol, lenergy, lrange, Vector3(0.0, 0.26, -0.08))
 
 func _build_campfire_in_hand() -> void:
-	_add_box(Vector3(0.22, 0.055, 0.055), Vector3(0.0, -0.02, 0.0), Color("#6C4426"), Vector3(12, -22, 6))
-	_add_box(Vector3(0.055, 0.055, 0.22), Vector3(0.0, -0.02, 0.0), Color("#5A361E"), Vector3(12, -22, 6))
-	_add_box(Vector3(0.11, 0.13, 0.11), Vector3(0.0, 0.08, -0.01), Color("#FF8826"), Vector3(12, -22, 6), true)
-	_add_box(Vector3(0.065, 0.09, 0.065), Vector3(0.0, 0.15, -0.02), Color("#FFE47A"), Vector3(12, -22, 6), true)
-	_attach_hand_light(Color("#FF9638"), 2.5, 12.0, Vector3(0.0, 0.18, -0.06))
+	# Escala compacta de bloque/antorcha en mano + luz cálida suave (sin lavar la pantalla en naranja)
+	_add_box(Vector3(0.145, 0.036, 0.036), Vector3(0.04, -0.06, -0.02), Color("#6C4426"), Vector3(10, -24, 6))
+	_add_box(Vector3(0.036, 0.036, 0.145), Vector3(0.04, -0.06, -0.02), Color("#5A361E"), Vector3(10, -24, 6))
+	_add_box(Vector3(0.068, 0.078, 0.068), Vector3(0.04, 0.005, -0.025), Color("#FF9436"), Vector3(10, -24, 6), true)
+	_add_box(Vector3(0.040, 0.052, 0.040), Vector3(0.04, 0.052, -0.03), Color("#FFE88A"), Vector3(10, -24, 6), true)
+	_attach_hand_light(Color("#FFBE78"), 1.05, 8.5, Vector3(0.04, 0.09, -0.06))
 
 func _build_prism_core() -> void:
 	_add_box(Vector3(0.16, 0.16, 0.16), Vector3(0.0, 0.06, -0.02), Color("#46FFF4"), Vector3(32, 42, 18), true)
