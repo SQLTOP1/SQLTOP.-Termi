@@ -33,6 +33,9 @@ var craft_only_craftable: bool = true
 var craft_filter_btn: Button = null
 var craft_search_edit: LineEdit = null
 var craft_search_txt: String = ""
+var inv_left_tab: String = "bag"
+var inv_left_list: VBoxContainer = null
+var inv_left_tab_btns: Dictionary = {}
 
 var furnace_panel: PanelContainer = null
 var furnace_list: VBoxContainer = null
@@ -52,7 +55,28 @@ var _active_chest_cell: Vector3i = Vector3i.ZERO
 var trade_panel: PanelContainer = null
 var trade_list: VBoxContainer = null
 var creative_panel: PanelContainer = null
+class DashCooldownRing extends Control:
+	var ratio: float = 0.0
+	func _draw() -> void:
+		if ratio <= 0.005:
+			return
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 5.0
+		draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * ratio, 32, Color("#68F4FF", 0.92), 5.0, true)
+
 var _notice_timer: float = 0.0
+var damage_flash: ColorRect = null
+var _dmg_flash_a: float = 0.0
+var dash_btn: Button = null
+var dash_ring: DashCooldownRing = null
+var shield_btn: Button = null
+var zone_banner_panel: PanelContainer = null
+var zone_title_lbl: Label = null
+var zone_sub_lbl: Label = null
+var _zone_banner_t: float = 0.0
+var _zone_scan_t: float = 0.4
+var _last_zone_id: int = -1
+var _visited_zones: Dictionary = {}
 
 # Sistema completo de crafteos (Clásicos estilo Minecraft + Tabla Periódica Terralum)
 const RECIPES := [
@@ -168,6 +192,7 @@ const RECIPES := [
 	{ "cat": "survival", "out": 151, "qty": 1, "cost": [[41, 2], [44, 2], [30, 2]], "label": "Anillo de Minero (+35% Minado)" },
 	{ "cat": "survival", "out": 146, "qty": 2, "cost": [[6, 3]], "label": "2 Panes (Hojas)" },
 	{ "cat": "survival", "out": 26,  "qty": 1, "cost": [[23, 1], [30, 1]], "label": "Carne Asada Rápida" },
+	{ "cat": "survival", "out": 155, "qty": 1, "cost": [[8, 2], [3, 4]], "label": "Piedra de Hogar (Regreso)" },
 
 	# === MUEBLES FUNCIONALES ===
 	{ "cat": "furniture", "out": 96,  "qty": 1, "cost": [[5, 4], [24, 2]], "label": "Mesa de Madera" },
@@ -202,16 +227,20 @@ func setup(p: PlayerController) -> void:
 	player.rpg_changed.connect(_on_rpg)
 	player.inventory_changed.connect(_refresh_hotbar)
 	player.accessories_changed.connect(func() -> void:
-		if craft_panel != null and craft_panel.visible and craft_cat == "bag":
+		if craft_panel != null and craft_panel.visible:
+			_populate_left_panel()
 			_populate_craft()
 	)
 	player.notify_corner.connect(_show_notice)
+	player.player_damaged.connect(_on_player_damaged)
 	player.mining_progress.connect(_on_mine_prog)
 	player.mission_updated.connect(_on_mission)
 	player.open_furnace.connect(_open_furnace)
 	player.open_craft.connect(_open_craft)
 	player.open_chest.connect(_open_chest)
 	player.open_trade.connect(_open_trade)
+	if player.world != null:
+		player.world.structure_discovered.connect(_on_structure_banner)
 	_on_vitals(player.hp, player.hunger)
 	_on_mana(player.mana, player.max_mana)
 	_on_rpg(player.rpg_level, player.rpg_xp, player.get_xp_needed())
@@ -246,6 +275,52 @@ func _process(delta: float) -> void:
 		_notice_timer -= delta
 		if _notice_timer <= 0.0 and corner_lbl != null:
 			corner_lbl.visible = false
+	if _dmg_flash_a > 0.0 and damage_flash != null:
+		_dmg_flash_a = maxf(0.0, _dmg_flash_a - delta * 2.4)
+		damage_flash.color = Color(0.88, 0.12, 0.12, _dmg_flash_a)
+		damage_flash.visible = _dmg_flash_a > 0.01
+
+	# Indicador circular de enfriamiento de Dash (1.5s) y estado de Escudo
+	if player != null and is_instance_valid(player):
+		if dash_ring != null:
+			var dr: float = player.get_dash_cd_ratio()
+			if absf(dr - dash_ring.ratio) > 0.004 or (dr == 0.0 and dash_ring.ratio > 0.0):
+				dash_ring.ratio = dr
+				dash_ring.queue_redraw()
+			if dash_btn != null:
+				dash_btn.modulate = Color(0.70, 0.84, 0.92, 0.82) if dr > 0.0 else Color.WHITE
+		if shield_btn != null:
+			var has_sh: bool = player.has_shield_available()
+			shield_btn.modulate = Color("#FFE278") if player.is_blocking else (Color.WHITE if has_sh else Color(0.72, 0.76, 0.82, 0.55))
+
+		# Detección de cambio de Zona Hytale cada 0.6s
+		_zone_scan_t -= delta
+		if _zone_scan_t <= 0.0 and player.world != null:
+			_zone_scan_t = 0.60
+			var zinfo: Dictionary = player.world.get_zone_info(player.global_position)
+			var zid: int = int(zinfo.get("id", 1))
+			if zid != _last_zone_id:
+				_last_zone_id = zid
+				if not _visited_zones.has(zid):
+					_visited_zones[zid] = true
+					var zname: String = str(zinfo.get("name", "ZONA 1"))
+					var zsub: String = str(zinfo.get("sub", ""))
+					var zcol: Color = zinfo.get("col", Color("#7EE67A"))
+					show_zone_banner(zname, zsub, zcol)
+
+	# Fade-in / fade-out elegante del banner de Zona/Estructura (centro superior)
+	if zone_banner_panel != null and _zone_banner_t > 0.0:
+		_zone_banner_t = maxf(0.0, _zone_banner_t - delta)
+		var top_y: float = 74.0 if (boss_panel != null and boss_panel.visible) else 14.0
+		zone_banner_panel.offset_top = top_y
+		zone_banner_panel.offset_bottom = top_y + 56.0
+		var alpha_z: float = 1.0
+		if _zone_banner_t > 3.4:
+			alpha_z = clampf((4.0 - _zone_banner_t) / 0.6, 0.0, 1.0)
+		elif _zone_banner_t < 0.85:
+			alpha_z = clampf(_zone_banner_t / 0.85, 0.0, 1.0)
+		zone_banner_panel.modulate.a = alpha_z
+		zone_banner_panel.visible = (_zone_banner_t > 0.01)
 
 	# Animación de fundición en Horno
 	if not _smelt_active.is_empty():
@@ -392,21 +467,30 @@ func _build_hud() -> void:
 	minimap.position = Vector2(14, 12)
 	root.add_child(minimap)
 
-	# Misión discreta + Notificación a la derecha del minimapa grande
+	# Objetivo breve opcional (se oculta automáticamente al completarse)
 	mission_lbl = Label.new()
-	mission_lbl.position = Vector2(200, 16)
-	mission_lbl.add_theme_font_size_override("font_size", 13)
+	mission_lbl.position = Vector2(196, 16)
+	mission_lbl.add_theme_font_size_override("font_size", 12)
 	mission_lbl.add_theme_color_override("font_color", Color("#DDF6F2"))
 	mission_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.94))
 	mission_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	mission_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mission_lbl)
 
-	# Banner amarillo de alertas (Tomate/eventos) debajo del área de barra de Jefe (nunca se superpone)
+	# Destello rojo de alerta al recibir daño (cierra modales automáticamente)
+	damage_flash = ColorRect.new()
+	damage_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	damage_flash.color = Color(0.88, 0.12, 0.12, 0.0)
+	damage_flash.visible = false
+	damage_flash.z_index = 150
+	damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(damage_flash)
+
+	# Banner superior de avisos de jefe/victoria separado limpiamente de números de daño 3D
 	corner_lbl = Label.new()
 	corner_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	corner_lbl.offset_left = -250; corner_lbl.offset_right = 250
-	corner_lbl.offset_top = 80; corner_lbl.offset_bottom = 112
+	corner_lbl.offset_left = -280; corner_lbl.offset_right = 280
+	corner_lbl.offset_top = 74; corner_lbl.offset_bottom = 108
 	corner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	corner_lbl.add_theme_font_size_override("font_size", 15)
 	corner_lbl.add_theme_color_override("font_color", Color("#FFE07A"))
@@ -415,6 +499,43 @@ func _build_hud() -> void:
 	corner_lbl.visible = false
 	corner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(corner_lbl)
+
+	# Banner elegante estilo Hytale al descubrir Zona o Estructura (centro superior, nunca tapa minimapa)
+	zone_banner_panel = PanelContainer.new()
+	zone_banner_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	zone_banner_panel.offset_left = -225; zone_banner_panel.offset_right = 225
+	zone_banner_panel.offset_top = 14; zone_banner_panel.offset_bottom = 70
+	zone_banner_panel.visible = false
+	zone_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var zsb := StyleBoxFlat.new()
+	zsb.bg_color = Color(0.05, 0.08, 0.15, 0.82)
+	zsb.border_color = Color("#F4B942")
+	zsb.set_border_width_all(2)
+	zsb.set_corner_radius_all(14)
+	zsb.set_content_margin_all(6)
+	zone_banner_panel.add_theme_stylebox_override("panel", zsb)
+	root.add_child(zone_banner_panel)
+
+	var zvb := VBoxContainer.new()
+	zvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	zvb.add_theme_constant_override("separation", 1)
+	zvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zone_banner_panel.add_child(zvb)
+
+	zone_title_lbl = Label.new()
+	zone_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zone_title_lbl.add_theme_font_size_override("font_size", 16)
+	zone_title_lbl.add_theme_color_override("font_color", Color("#FFF3D4"))
+	zone_title_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.09, 0.95))
+	zone_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zvb.add_child(zone_title_lbl)
+
+	zone_sub_lbl = Label.new()
+	zone_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zone_sub_lbl.add_theme_font_size_override("font_size", 11)
+	zone_sub_lbl.add_theme_color_override("font_color", Color("#C6D8EA"))
+	zone_sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zvb.add_child(zone_sub_lbl)
 
 	# Esquina superior derecha: Botón PAUSA / AJUSTES moderno biselado de 72x72 px
 	var top_r := HBoxContainer.new()
@@ -426,8 +547,8 @@ func _build_hud() -> void:
 
 	if GameState.creative_mode:
 		var b_fly := _pill_btn("Volar")
-		b_fly.custom_minimum_size = Vector2(76, 52)
-		b_fly.add_theme_font_size_override("font_size", 14)
+		b_fly.custom_minimum_size = Vector2(92, 62)
+		b_fly.add_theme_font_size_override("font_size", 16)
 		b_fly.pressed.connect(func() -> void:
 			var on: bool = player.toggle_fly()
 			b_fly.modulate = Color("#2EC4B6") if on else Color.WHITE
@@ -435,8 +556,8 @@ func _build_hud() -> void:
 		top_r.add_child(b_fly)
 
 		var b_blocks := _pill_btn("Bloques")
-		b_blocks.custom_minimum_size = Vector2(84, 52)
-		b_blocks.add_theme_font_size_override("font_size", 14)
+		b_blocks.custom_minimum_size = Vector2(100, 62)
+		b_blocks.add_theme_font_size_override("font_size", 16)
 		b_blocks.pressed.connect(func() -> void:
 			open_modal(ModalType.NONE if active_modal == ModalType.CREATIVE else ModalType.CREATIVE)
 		)
@@ -467,24 +588,24 @@ func _build_hud() -> void:
 	b_pause.pressed.connect(_toggle_pause)
 	top_r.add_child(b_pause)
 
-	# Joystick izquierdo 2.8x más grande (220x220 px)
+	# Joystick izquierdo escalado +20% (264x264 px)
 	var joy := VirtualJoystick.new()
 	joy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	joy.offset_left = 20; joy.offset_right = 240; joy.offset_top = -240; joy.offset_bottom = -20
+	joy.offset_left = 18; joy.offset_right = 282; joy.offset_top = -282; joy.offset_bottom = -18
 	joy.moved.connect(player.set_joystick)
 	root.add_child(joy)
 
-	# Botones circulares derechos 2.5x-3x más grandes (104-114 px) en arco ergonómico
-	var b_mine := _circle_btn("⛏\nMinar", Vector2(-252, -234), 114, Color(0.76, 0.24, 0.22, 0.68), Color("#FF9470"))
+	# Botones circulares derechos escalados +20% (124-136 px) en arco ergonómico
+	var b_mine := _circle_btn("⛏\nMinar", Vector2(-296, -280), 136, Color(0.76, 0.24, 0.22, 0.68), Color("#FF9470"))
 	b_mine.button_down.connect(player.start_mine_or_attack)
 	b_mine.button_up.connect(player.stop_mine)
 	root.add_child(b_mine)
 
-	var b_place := _circle_btn("▣\nUsar", Vector2(-128, -248), 112, Color(0.12, 0.54, 0.58, 0.68), Color("#46F0E2"))
+	var b_place := _circle_btn("▣\nUsar", Vector2(-150, -296), 134, Color(0.12, 0.54, 0.58, 0.68), Color("#46F0E2"))
 	b_place.pressed.connect(player.trigger_place_or_use)
 	root.add_child(b_place)
 
-	var b_jump := _circle_btn("▲\nSaltar", Vector2(-130, -126), 114, Color(0.20, 0.60, 0.28, 0.72), Color("#86EE78"))
+	var b_jump := _circle_btn("▲\nSaltar", Vector2(-152, -148), 136, Color(0.20, 0.60, 0.28, 0.72), Color("#86EE78"))
 	b_jump.button_down.connect(func() -> void:
 		player.fly_up_held = true
 		player.trigger_jump()
@@ -492,7 +613,7 @@ func _build_hud() -> void:
 	b_jump.button_up.connect(func() -> void: player.fly_up_held = false)
 	root.add_child(b_jump)
 
-	var b_crouch := _circle_btn("▼\nAgach", Vector2(-246, -114), 104, Color(0.12, 0.16, 0.26, 0.70), Color(0.92, 0.90, 0.86, 0.64))
+	var b_crouch := _circle_btn("▼\nAgach", Vector2(-288, -134), 124, Color(0.12, 0.16, 0.26, 0.70), Color(0.92, 0.90, 0.86, 0.64))
 	b_crouch.button_down.connect(func() -> void: player.fly_down_held = true)
 	b_crouch.button_up.connect(func() -> void: player.fly_down_held = false)
 	b_crouch.pressed.connect(func() -> void:
@@ -501,14 +622,36 @@ func _build_hud() -> void:
 	)
 	root.add_child(b_crouch)
 
-	var b_craft := _circle_btn("⚒\nCraft", Vector2(-362, -148), 104, Color(0.50, 0.32, 0.12, 0.74), Color("#F4B942"))
+	var b_craft := _circle_btn("⚒\nInv/Cr", Vector2(-422, -168), 124, Color(0.50, 0.32, 0.12, 0.74), Color("#F4B942"))
 	b_craft.pressed.connect(_open_craft)
 	root.add_child(b_craft)
 
-	# Centro inferior: Nombre del ítem + Vida/Hambre + Losa V + Hotbar
+	# Botón táctil Dash (Esquivar) con anillo circular de enfriamiento de 1.5s
+	dash_btn = _circle_btn("💨\nDash", Vector2(-422, -298), 114, Color(0.10, 0.42, 0.58, 0.74), Color("#78F4FF"))
+	dash_btn.pressed.connect(func() -> void:
+		player.trigger_dash()
+	)
+	root.add_child(dash_btn)
+
+	dash_ring = DashCooldownRing.new()
+	dash_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dash_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dash_btn.add_child(dash_ring)
+
+	# Botón táctil Escudo / Bloqueo (mantener pulsado para reducir 70% de daño frontal)
+	shield_btn = _circle_btn("🛡\nBloq", Vector2(-296, -402), 106, Color(0.24, 0.32, 0.46, 0.74), Color("#E8C872"))
+	shield_btn.button_down.connect(func() -> void:
+		player.set_shield_block(true)
+	)
+	shield_btn.button_up.connect(func() -> void:
+		player.set_shield_block(false)
+	)
+	root.add_child(shield_btn)
+
+	# Centro inferior: Nombre del ítem + Vida/Hambre + Botón Forma + Hotbar (+20%)
 	var bot := VBoxContainer.new()
 	bot.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bot.offset_left = -195; bot.offset_right = 195; bot.offset_top = -114; bot.offset_bottom = -8
+	bot.offset_left = -232; bot.offset_right = 232; bot.offset_top = -128; bot.offset_bottom = -8
 	bot.alignment = BoxContainer.ALIGNMENT_END
 	bot.add_theme_constant_override("separation", 4)
 	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -516,7 +659,7 @@ func _build_hud() -> void:
 
 	item_name_lbl = Label.new()
 	item_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	item_name_lbl.add_theme_font_size_override("font_size", 13)
+	item_name_lbl.add_theme_font_size_override("font_size", 14)
 	item_name_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	item_name_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.9))
 	item_name_lbl.add_theme_constant_override("shadow_offset_y", 2)
@@ -531,12 +674,13 @@ func _build_hud() -> void:
 	hp_bar.visible = not GameState.creative_mode
 	vrow.add_child(hp_bar)
 
-	slab_btn = _pill_btn("LOSA V: OFF")
-	slab_btn.custom_minimum_size = Vector2(88, 22)
+	slab_btn = _pill_btn("Forma: Bloque")
+	slab_btn.custom_minimum_size = Vector2(118, 30)
+	slab_btn.add_theme_font_size_override("font_size", 13)
 	slab_btn.pressed.connect(func() -> void:
-		var on: bool = player.toggle_slab_mode()
-		slab_btn.text = "LOSA V: ON" if on else "LOSA V: OFF"
-		slab_btn.modulate = Color("#F4B942") if on else Color.WHITE
+		var sname: String = player.cycle_build_shape()
+		slab_btn.text = "Forma: " + sname
+		slab_btn.modulate = Color("#F4B942") if sname != "Bloque" else Color.WHITE
 	)
 	vrow.add_child(slab_btn)
 
@@ -592,7 +736,7 @@ func _circle_btn(txt: String, br_offset: Vector2, diam: int, bg: Color, border: 
 	b.offset_right = br_offset.x + float(diam)
 	b.offset_bottom = br_offset.y + float(diam)
 	b.pivot_offset = Vector2(float(diam) * 0.5, float(diam) * 0.5)
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_size_override("font_size", 18)
 	b.add_theme_color_override("font_color", Color("#FFF8EC"))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -621,6 +765,13 @@ func _refresh_hotbar() -> void:
 	var sel_cnt: int = int(player.inventory[player.selected_slot].get("count", 0))
 	if item_name_lbl != null:
 		item_name_lbl.text = TexFactory.get_item_name(sel_id) if (sel_cnt > 0 or GameState.creative_mode) else ""
+	if slab_btn != null:
+		var show_shape: bool = player.is_holding_buildable_block()
+		slab_btn.visible = show_shape
+		if show_shape:
+			var sname: String = player.get_build_shape_name()
+			slab_btn.text = "Forma: " + sname
+			slab_btn.modulate = Color("#F4B942") if sname != "Bloque" else Color.WHITE
 
 	var slot_count: int = mini(7, player.inventory.size())
 	for i in range(slot_count):
@@ -628,7 +779,7 @@ func _refresh_hotbar() -> void:
 		var id: int = int(it.get("id", 0))
 		var cnt: int = int(it.get("count", 0))
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(48, 48)
+		b.custom_minimum_size = Vector2(56, 56)
 		var is_sel: bool = (i == player.selected_slot)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.08, 0.11, 0.19, 0.82 if is_sel else 0.58)
@@ -646,7 +797,7 @@ func _refresh_hotbar() -> void:
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			icon.offset_left = 7; icon.offset_right = -7; icon.offset_top = 6; icon.offset_bottom = -8
+			icon.offset_left = 3; icon.offset_right = -3; icon.offset_top = 3; icon.offset_bottom = -3
 			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(icon)
 
@@ -689,7 +840,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.6"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -758,43 +909,104 @@ func _build_modals(root: Control) -> void:
 	)
 	pv.add_child(b_menu)
 
-	# 2. Panel Crafteo Categorizado Completo + Mochila y Accesorios
+	# 2. Panel Dividido estilo Minecraft: Izquierda (Mochila / Ropa / Bestiario) + Derecha (Crafteo)
 	craft_panel = PanelContainer.new()
 	craft_panel.z_index = 20
 	craft_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	craft_panel.offset_left = -320; craft_panel.offset_right = 320
-	craft_panel.offset_top = -235; craft_panel.offset_bottom = 235
+	craft_panel.offset_left = -430; craft_panel.offset_right = 430
+	craft_panel.offset_top = -245; craft_panel.offset_bottom = 245
 	craft_panel.visible = false
 	_style_modal(craft_panel, Color("#F4B942"))
 	root.add_child(craft_panel)
 
-	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 6)
-	craft_panel.add_child(cv)
+	var outer_v := VBoxContainer.new()
+	outer_v.add_theme_constant_override("separation", 6)
+	craft_panel.add_child(outer_v)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 8)
+	outer_v.add_child(hdr_row)
+
 	craft_title_lbl = Label.new()
-	craft_title_lbl.text = "MESA DE CRAFTEO · %d RECETAS" % RECIPES.size()
-	craft_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8"
+	craft_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_title_lbl.add_theme_font_size_override("font_size", 15)
 	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
-	cv.add_child(craft_title_lbl)
+	hdr_row.add_child(craft_title_lbl)
+
+	var c_close := Button.new()
+	c_close.text = "✕ Cerrar"
+	c_close.custom_minimum_size = Vector2(96, 30)
+	c_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
+	hdr_row.add_child(c_close)
+
+	var split_h := HBoxContainer.new()
+	split_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split_h.add_theme_constant_override("separation", 10)
+	outer_v.add_child(split_h)
+
+	# --- PANEL IZQUIERDO: Mochila / Ropa & Equipo / Bestiario ---
+	var left_col := VBoxContainer.new()
+	left_col.custom_minimum_size = Vector2(392, 410)
+	left_col.add_theme_constant_override("separation", 6)
+	split_h.add_child(left_col)
+
+	var ltabs := HBoxContainer.new()
+	ltabs.add_theme_constant_override("separation", 5)
+	left_col.add_child(ltabs)
+	var lcats: Array = [
+		["bag", "Mochila"],
+		["equip", "Ropa / Equipo"],
+		["bestiary", "Bestiario"]
+	]
+	for lc_raw in lcats:
+		var lc_pair: Array = lc_raw
+		var lck: String = str(lc_pair[0])
+		var ltb := Button.new()
+		ltb.text = str(lc_pair[1])
+		ltb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ltb.custom_minimum_size = Vector2(0, 32)
+		ltb.add_theme_font_size_override("font_size", 12)
+		ltb.pressed.connect(func() -> void:
+			inv_left_tab = lck
+			_populate_left_panel()
+		)
+		ltabs.add_child(ltb)
+		inv_left_tab_btns[lck] = ltb
+
+	var lsc := ScrollContainer.new()
+	lsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lsc.custom_minimum_size = Vector2(390, 365)
+	lsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_col.add_child(lsc)
+	inv_left_list = VBoxContainer.new()
+	inv_left_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_left_list.add_theme_constant_override("separation", 6)
+	lsc.add_child(inv_left_list)
+
+	# --- PANEL DERECHO: Mesa de Crafteo con filtro y búsqueda ---
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 6)
+	split_h.add_child(right_col)
 
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 5)
-	cv.add_child(tabs)
+	tabs.add_theme_constant_override("separation", 4)
+	right_col.add_child(tabs)
 	var cats: Array = [
-		["blocks", "Construcc."],
+		["blocks", "Bloques"],
 		["tools", "Armas/Herr."],
 		["survival", "Armad./Sup."],
-		["furniture", "Muebles"],
-		["bag", "Mochila"]
+		["furniture", "Muebles"]
 	]
 	for c_raw in cats:
 		var c_pair: Array = c_raw
 		var ck: String = str(c_pair[0])
 		var tb := Button.new()
 		tb.text = str(c_pair[1])
-		tb.custom_minimum_size = Vector2(108, 32)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 32)
 		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(func() -> void:
 			craft_cat = ck
@@ -803,14 +1015,13 @@ func _build_modals(root: Control) -> void:
 		tabs.add_child(tb)
 		craft_tab_btns[ck] = tb
 
-	# Barra de filtro "Solo crafteables" (ON por defecto) + Buscador rápido
 	var filter_row := HBoxContainer.new()
-	filter_row.add_theme_constant_override("separation", 8)
-	cv.add_child(filter_row)
+	filter_row.add_theme_constant_override("separation", 6)
+	right_col.add_child(filter_row)
 
 	craft_filter_btn = Button.new()
 	craft_filter_btn.text = "Solo crafteables: ON"
-	craft_filter_btn.custom_minimum_size = Vector2(180, 30)
+	craft_filter_btn.custom_minimum_size = Vector2(165, 30)
 	craft_filter_btn.modulate = Color("#7CE070")
 	craft_filter_btn.pressed.connect(func() -> void:
 		craft_only_craftable = not craft_only_craftable
@@ -831,19 +1042,14 @@ func _build_modals(root: Control) -> void:
 	filter_row.add_child(craft_search_edit)
 
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(604, 285)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(420, 330)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	cv.add_child(sc)
+	right_col.add_child(sc)
 	craft_list = VBoxContainer.new()
 	craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_list.add_theme_constant_override("separation", 6)
 	sc.add_child(craft_list)
-
-	var c_close := Button.new()
-	c_close.text = "Cerrar"
-	c_close.custom_minimum_size = Vector2(0, 34)
-	c_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
-	cv.add_child(c_close)
 
 	# 3. Panel Horno / Fogata Visual (Material + Combustible -> Resultado)
 	furnace_panel = PanelContainer.new()
@@ -949,7 +1155,7 @@ func _build_modals(root: Control) -> void:
 	trade_panel = PanelContainer.new()
 	trade_panel.z_index = 20
 	trade_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	trade_panel.offset_left = -230; trade_panel.offset_right = 230
+	trade_panel.offset_left = -275; trade_panel.offset_right = 275
 	trade_panel.offset_top = -165; trade_panel.offset_bottom = 165
 	trade_panel.visible = false
 	_style_modal(trade_panel, Color("#2EC4B6"))
@@ -963,7 +1169,7 @@ func _build_modals(root: Control) -> void:
 	trv.add_child(trt)
 
 	var trsc := ScrollContainer.new()
-	trsc.custom_minimum_size = Vector2(420, 225)
+	trsc.custom_minimum_size = Vector2(510, 235)
 	trv.add_child(trsc)
 	trade_list = VBoxContainer.new()
 	trade_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -974,7 +1180,7 @@ func _build_modals(root: Control) -> void:
 	tr_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	trv.add_child(tr_close)
 
-	# 6. Selector Creativo v2.6
+	# 6. Selector Creativo v2.8
 	if GameState.creative_mode:
 		creative_panel = PanelContainer.new()
 		creative_panel.z_index = 20
@@ -988,7 +1194,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.6"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -1006,7 +1212,7 @@ func _build_modals(root: Control) -> void:
 			103, 104, 105, 106, 107, 108, 55, 56, 88, 126, 127, 128,
 			66, 68, 76, 78, 86, 89, 115, 125, 142, 143, 144, 145,
 			30, 31, 32, 34, 41, 42, 44, 50, 51, 52, 26, 146,
-			147, 148, 149, 150, 151
+			147, 148, 149, 150, 151, 152, 153, 154, 155
 		]
 		for bid: int in all_ids:
 			var ib := Button.new()
@@ -1077,13 +1283,13 @@ func open_modal(target: ModalType) -> void:
 			if player != null:
 				player.save_progress(true)
 		ModalType.INVENTORY:
-			craft_cat = "bag"
+			inv_left_tab = "bag"
+			_populate_left_panel()
 			_populate_craft()
 			if craft_panel != null:
 				craft_panel.visible = true
 		ModalType.CRAFTING:
-			if craft_cat == "bag":
-				craft_cat = "blocks"
+			_populate_left_panel()
 			_populate_craft()
 			if craft_panel != null:
 				craft_panel.visible = true
@@ -1107,22 +1313,20 @@ func open_modal(target: ModalType) -> void:
 func _open_craft() -> void:
 	open_modal(ModalType.NONE if active_modal == ModalType.CRAFTING else ModalType.CRAFTING)
 
-func _populate_craft() -> void:
-	if craft_list == null or player == null:
+func _populate_left_panel() -> void:
+	if inv_left_list == null or player == null:
 		return
-	for c in craft_list.get_children():
+	for c in inv_left_list.get_children():
 		c.queue_free()
 
-	# Resaltar pestaña activa
-	for k in craft_tab_btns.keys():
-		var tb: Button = craft_tab_btns[k]
-		tb.modulate = Color("#F4B942") if str(k) == craft_cat else Color.WHITE
+	for lk in inv_left_tab_btns.keys():
+		var ltb: Button = inv_left_tab_btns[lk]
+		ltb.modulate = Color("#F4B942") if str(lk) == inv_left_tab else Color.WHITE
 
-	if craft_cat == "bag":
-		# Botones estilo Terraria: Ordenar + Guardar rápido en cofres cercanos (< 6 bloques)
+	if inv_left_tab == "bag":
 		var qol_row := HBoxContainer.new()
-		qol_row.add_theme_constant_override("separation", 8)
-		craft_list.add_child(qol_row)
+		qol_row.add_theme_constant_override("separation", 6)
+		inv_left_list.add_child(qol_row)
 
 		var b_sort := Button.new()
 		b_sort.text = "⇅ Ordenar"
@@ -1130,92 +1334,288 @@ func _populate_craft() -> void:
 		b_sort.modulate = Color("#72D8FF")
 		b_sort.pressed.connect(func() -> void:
 			player.sort_inventory()
-			_populate_craft()
+			_populate_left_panel()
 		)
 		qol_row.add_child(b_sort)
 
 		var b_qstack := Button.new()
-		b_qstack.text = "📦 Guardar rápido (Cofres <6m)"
+		b_qstack.text = "📦 Guardar rápido"
 		b_qstack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b_qstack.modulate = Color("#7CE070")
 		b_qstack.pressed.connect(func() -> void:
 			player.quick_stack_to_nearby_chests()
+			_populate_left_panel()
 			_populate_craft()
 		)
 		qol_row.add_child(b_qstack)
 
-		# 3 Ranuras de Accesorios estilo Terraria
-		var acc_title := Label.new()
-		acc_title.text = "ACCESORIOS EQUIPADOS (Toca para retirar):"
-		acc_title.add_theme_font_size_override("font_size", 11)
-		acc_title.add_theme_color_override("font_color", Color("#78FFF6"))
-		craft_list.add_child(acc_title)
+		var hint_l := Label.new()
+		hint_l.text = "Toca un ítem: mueve a Hotbar (armadura/acc. se equipan en 1 toque)"
+		hint_l.add_theme_font_size_override("font_size", 10)
+		hint_l.add_theme_color_override("font_color", Color("#C8D4E4"))
+		inv_left_list.add_child(hint_l)
 
-		var acc_row := HBoxContainer.new()
-		acc_row.add_theme_constant_override("separation", 6)
-		craft_list.add_child(acc_row)
-		for ai in range(player.accessories.size()):
-			var acc_id: int = player.accessories[ai]
-			var acc_idx: int = ai
-			var ab := Button.new()
-			ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ab.custom_minimum_size = Vector2(0, 38)
-			if acc_id > 0:
-				ab.text = TexFactory.get_item_name(acc_id)
-				ab.icon = TexFactory.get_item_icon(acc_id)
-				ab.modulate = Color("#78FFF6")
-				ab.pressed.connect(func() -> void:
-					player.unequip_accessory(acc_idx)
-					_populate_craft()
-				)
-			else:
-				ab.text = "Ranura %d (Vacía)" % (ai + 1)
-				ab.disabled = true
-			acc_row.add_child(ab)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.add_theme_constant_override("h_separation", 5)
+		grid.add_theme_constant_override("v_separation", 5)
+		inv_left_list.add_child(grid)
 
-		var info_l := Label.new()
-		info_l.text = "Mochila (slots 7..23): toca un ítem para equiparlo"
-		info_l.add_theme_font_size_override("font_size", 11)
-		craft_list.add_child(info_l)
-		var any_bag: bool = false
-		for i in range(7, player.inventory.size()):
+		for i in range(player.inventory.size()):
 			var it: Dictionary = player.inventory[i]
 			var iid: int = int(it.get("id", 0))
 			var icnt: int = int(it.get("count", 0))
+			var sb := StyleBoxFlat.new()
+			var is_hb: bool = (i < 7)
+			sb.bg_color = Color(0.11, 0.15, 0.24, 0.90) if is_hb else Color(0.08, 0.11, 0.18, 0.85)
+			sb.border_color = Color("#F4B942") if i == player.selected_slot else (Color("#4D7FA8") if is_hb else Color(0.85, 0.88, 0.95, 0.22))
+			sb.set_border_width_all(2 if i == player.selected_slot else 1)
+			sb.set_corner_radius_all(8)
+			var btn := Button.new()
+			btn.custom_minimum_size = Vector2(58, 54)
+			btn.add_theme_stylebox_override("normal", sb)
+			btn.add_theme_stylebox_override("hover", sb)
+			btn.add_theme_stylebox_override("pressed", sb)
 			if iid > 0 and icnt > 0:
-				any_bag = true
-				var row := HBoxContainer.new()
-				row.add_theme_constant_override("separation", 8)
-				craft_list.add_child(row)
+				btn.tooltip_text = TexFactory.get_item_name(iid)
 				var ic := TextureRect.new()
 				ic.texture = TexFactory.get_item_icon(iid)
 				ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				ic.custom_minimum_size = Vector2(32, 32)
-				row.add_child(ic)
-				var slot_i: int = i
-				var b := Button.new()
-				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.text = "%s (x%d) → Hotbar" % [TexFactory.get_item_name(iid), icnt]
-				b.pressed.connect(func() -> void:
-					player.swap_slots(player.selected_slot, slot_i)
-					_populate_craft()
-				)
-				row.add_child(b)
-				if player.is_accessory_item(iid):
-					var ba := Button.new()
-					ba.text = "Equipar Acc."
-					ba.modulate = Color("#78FFF6")
-					ba.pressed.connect(func() -> void:
+				ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				ic.offset_left = 8; ic.offset_right = -8; ic.offset_top = 5; ic.offset_bottom = -11
+				ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				btn.add_child(ic)
+
+				var cl := Label.new()
+				cl.text = str(icnt)
+				cl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				cl.offset_left = -26; cl.offset_right = -4; cl.offset_top = -16; cl.offset_bottom = -2
+				cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				cl.add_theme_font_size_override("font_size", 11)
+				cl.add_theme_color_override("font_color", Color.WHITE)
+				cl.add_theme_color_override("font_shadow_color", Color.BLACK)
+				cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				btn.add_child(cl)
+			var slot_i: int = i
+			btn.pressed.connect(func() -> void:
+				if slot_i < 7:
+					player.select_slot(slot_i)
+				else:
+					var item_id_c: int = int(player.inventory[slot_i].get("id", 0))
+					if player.is_armor_item(item_id_c):
+						player.equip_armor_from_slot(slot_i)
+					elif player.is_accessory_item(item_id_c):
 						player.equip_accessory_from_slot(slot_i)
-						_populate_craft()
-					)
-					row.add_child(ba)
-		if not any_bag:
-			var emp := Label.new(); emp.text = "Mochila vacía (los ítems extra se guardan aquí automáticamente)."
-			craft_list.add_child(emp)
+					else:
+						player.swap_slots(player.selected_slot, slot_i)
+				_populate_left_panel()
+			)
+			grid.add_child(btn)
 		return
+
+	if inv_left_tab == "equip":
+		var def_pct: int = player.get_armor_defense_pct()
+		var spd_bonus: int = 25 if player.has_accessory(149) else 0
+		var mine_bonus: int = int(roundf((player.get_rpg_mine_mult() - 1.0) * 100.0))
+		var stats_box := PanelContainer.new()
+		var sbs := StyleBoxFlat.new()
+		sbs.bg_color = Color(0.09, 0.14, 0.22, 0.92)
+		sbs.border_color = Color("#2EC4B6")
+		sbs.set_border_width_all(1)
+		sbs.set_corner_radius_all(8)
+		sbs.set_content_margin_all(7)
+		stats_box.add_theme_stylebox_override("panel", sbs)
+		inv_left_list.add_child(stats_box)
+
+		var st_lbl := Label.new()
+		st_lbl.text = "Defensa: %d%%   ·   Vel.: +%d%%   ·   Minado: +%d%%   ·   Nv.%d" % [def_pct, spd_bonus, mine_bonus, player.rpg_level]
+		st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		st_lbl.add_theme_font_size_override("font_size", 11)
+		st_lbl.add_theme_color_override("font_color", Color("#78FFF6"))
+		stats_box.add_child(st_lbl)
+
+		var arm_hdr := Label.new()
+		arm_hdr.text = "ARMADURA EQUIPADA (Toca para retirar):"
+		arm_hdr.add_theme_font_size_override("font_size", 11)
+		arm_hdr.add_theme_color_override("font_color", Color("#F4B942"))
+		inv_left_list.add_child(arm_hdr)
+
+		var armor_defs: Array = [
+			["head", "Casco"],
+			["chest", "Pecho"],
+			["legs", "Piernas"],
+			["feet", "Botas"]
+		]
+		var arm_grid := GridContainer.new()
+		arm_grid.columns = 2
+		arm_grid.add_theme_constant_override("h_separation", 6)
+		arm_grid.add_theme_constant_override("v_separation", 6)
+		inv_left_list.add_child(arm_grid)
+
+		for ad_raw in armor_defs:
+			var ad: Array = ad_raw
+			var skey: String = str(ad[0])
+			var sname: String = str(ad[1])
+			var aid: int = int(player.equipped_armor.get(skey, 0))
+			var ab := Button.new()
+			ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ab.custom_minimum_size = Vector2(180, 42)
+			if aid > 0:
+				ab.text = TexFactory.get_item_name(aid)
+				ab.icon = TexFactory.get_item_icon(aid)
+				ab.modulate = Color("#F4B942")
+				ab.pressed.connect(func() -> void:
+					player.unequip_armor_slot(skey)
+					_populate_left_panel()
+				)
+			else:
+				ab.text = "%s (Vacío)" % sname
+				ab.disabled = true
+			arm_grid.add_child(ab)
+
+		var acc_hdr := Label.new()
+		acc_hdr.text = "ACCESORIOS EQUIPADOS (3 Ranuras):"
+		acc_hdr.add_theme_font_size_override("font_size", 11)
+		acc_hdr.add_theme_color_override("font_color", Color("#78FFF6"))
+		inv_left_list.add_child(acc_hdr)
+
+		var acc_row := HBoxContainer.new()
+		acc_row.add_theme_constant_override("separation", 5)
+		inv_left_list.add_child(acc_row)
+		for ai in range(player.accessories.size()):
+			var acc_id: int = player.accessories[ai]
+			var acc_idx: int = ai
+			var acb := Button.new()
+			acb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			acb.custom_minimum_size = Vector2(0, 38)
+			acb.add_theme_font_size_override("font_size", 11)
+			if acc_id > 0:
+				acb.text = TexFactory.get_item_name(acc_id).substr(0, 12)
+				acb.icon = TexFactory.get_item_icon(acc_id)
+				acb.modulate = Color("#78FFF6")
+				acb.pressed.connect(func() -> void:
+					player.unequip_accessory(acc_idx)
+					_populate_left_panel()
+				)
+			else:
+				acb.text = "Acc. %d" % (ai + 1)
+				acb.disabled = true
+			acc_row.add_child(acb)
+
+		var eq_hdr := Label.new()
+		eq_hdr.text = "EQUIPABLES EN TU INVENTARIO:"
+		eq_hdr.add_theme_font_size_override("font_size", 11)
+		eq_hdr.add_theme_color_override("font_color", Color("#D8E2F0"))
+		inv_left_list.add_child(eq_hdr)
+
+		var found_eq: bool = false
+		for i in range(player.inventory.size()):
+			var it: Dictionary = player.inventory[i]
+			var iid: int = int(it.get("id", 0))
+			var icnt: int = int(it.get("count", 0))
+			if icnt <= 0:
+				continue
+			if player.is_armor_item(iid) or player.is_accessory_item(iid):
+				found_eq = true
+				var slot_i: int = i
+				var eb := Button.new()
+				eb.text = "Equipar: %s" % TexFactory.get_item_name(iid)
+				eb.icon = TexFactory.get_item_icon(iid)
+				eb.custom_minimum_size = Vector2(0, 34)
+				eb.modulate = Color("#7CE070")
+				eb.pressed.connect(func() -> void:
+					if player.is_armor_item(iid):
+						player.equip_armor_from_slot(slot_i)
+					else:
+						player.equip_accessory_from_slot(slot_i)
+					_populate_left_panel()
+				)
+				inv_left_list.add_child(eb)
+		if not found_eq:
+			var no_eq := Label.new()
+			no_eq.text = "Craftea armadura o accesorios en el panel derecho."
+			no_eq.add_theme_font_size_override("font_size", 11)
+			no_eq.add_theme_color_override("font_color", Color("#9EB0C8"))
+			inv_left_list.add_child(no_eq)
+		return
+
+	# Pestaña PROGRESIÓN / BESTIARIO ("La Fractura del Prisma")
+	var prog_box := PanelContainer.new()
+	var pbs := StyleBoxFlat.new()
+	pbs.bg_color = Color(0.10, 0.08, 0.20, 0.92)
+	pbs.border_color = Color("#B068FF")
+	pbs.set_border_width_all(1)
+	pbs.set_corner_radius_all(8)
+	pbs.set_content_margin_all(7)
+	prog_box.add_theme_stylebox_override("panel", pbs)
+	inv_left_list.add_child(prog_box)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 3)
+	prog_box.add_child(pv)
+
+	var p_t := Label.new()
+	p_t.text = "RUTA RPG · DÍA %d %s" % [GameState.day_count, "(★ NOCHE DE RESONANCIA)" if GameState.is_resonance_night() else ""]
+	p_t.add_theme_font_size_override("font_size", 11)
+	p_t.add_theme_color_override("font_color", Color("#D89CFF"))
+	pv.add_child(p_t)
+
+	var p_r := Label.new()
+	p_r.text = "1. Bronce  →  2. Tvelkron  →  3. Acero / Prisma  →  4. Guardián Profundo"
+	p_r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	p_r.add_theme_font_size_override("font_size", 11)
+	p_r.add_theme_color_override("font_color", Color("#FFF2D4"))
+	pv.add_child(p_r)
+
+	for b_raw in GameState.BESTIARY_DB:
+		var be: Dictionary = b_raw
+		var bid: String = str(be["id"])
+		var kills: int = int(GameState.bestiary_kills.get(bid, 0))
+		var unlocked: bool = kills > 0 or GameState.creative_mode
+
+		var card := PanelContainer.new()
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.08, 0.12, 0.20, 0.90) if unlocked else Color(0.06, 0.08, 0.13, 0.72)
+		csb.border_color = Color("#46FFF4") if unlocked else Color(0.45, 0.50, 0.60, 0.35)
+		csb.set_border_width_all(1)
+		csb.set_corner_radius_all(8)
+		csb.set_content_margin_all(6)
+		card.add_theme_stylebox_override("panel", csb)
+		inv_left_list.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 2)
+		card.add_child(cv)
+
+		var h_lbl := Label.new()
+		h_lbl.text = "%s · %s (Derrotados: %d)" % [str(be["name"]), str(be["role"]), kills] if unlocked else "??? · %s (Sin descubrir)" % str(be["role"])
+		h_lbl.add_theme_font_size_override("font_size", 11)
+		h_lbl.add_theme_color_override("font_color", Color("#F4B942") if unlocked else Color("#8A98B0"))
+		cv.add_child(h_lbl)
+
+		var l_lbl := Label.new()
+		l_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l_lbl.add_theme_font_size_override("font_size", 10)
+		if unlocked:
+			l_lbl.text = "%s\nBotín: %s" % [str(be["lore"]), str(be["drops"])]
+			l_lbl.add_theme_color_override("font_color", Color("#D8E4F2"))
+		else:
+			l_lbl.text = "Derrota a esta criatura para registrar su lore y botín."
+			l_lbl.add_theme_color_override("font_color", Color("#728098"))
+		cv.add_child(l_lbl)
+
+func _populate_craft() -> void:
+	if craft_list == null or player == null:
+		return
+	for c in craft_list.get_children():
+		c.queue_free()
+
+	# Resaltar pestaña de crafteo activa
+	for k in craft_tab_btns.keys():
+		var tb: Button = craft_tab_btns[k]
+		tb.modulate = Color("#F4B942") if str(k) == craft_cat else Color.WHITE
 
 	var shown_cnt: int = 0
 	for r_raw in RECIPES:
@@ -1235,7 +1635,7 @@ func _populate_craft() -> void:
 		shown_cnt += 1
 
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
 		craft_list.add_child(row)
 
 		var ic := TextureRect.new()
@@ -1243,7 +1643,7 @@ func _populate_craft() -> void:
 		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(34, 34)
+		ic.custom_minimum_size = Vector2(32, 32)
 		row.add_child(ic)
 
 		var info_col := VBoxContainer.new()
@@ -1253,12 +1653,12 @@ func _populate_craft() -> void:
 
 		var name_l := Label.new()
 		name_l.text = str(rec["label"])
-		name_l.add_theme_font_size_override("font_size", 13)
+		name_l.add_theme_font_size_override("font_size", 12)
 		name_l.add_theme_color_override("font_color", Color("#FFF6E5") if can else Color("#A5B0C2"))
 		info_col.add_child(name_l)
 
 		var req_row := HBoxContainer.new()
-		req_row.add_theme_constant_override("separation", 8)
+		req_row.add_theme_constant_override("separation", 6)
 		info_col.add_child(req_row)
 
 		for pair_raw in cost_list:
@@ -1267,15 +1667,15 @@ func _populate_craft() -> void:
 			var req_qty: int = int(pair[1])
 			var have: int = player.count_item(req_id)
 			var sym: String = ElementsDB.get_symbol_for_item(req_id)
-			var tag: String = sym if sym != "" else TexFactory.get_item_name(req_id).substr(0, 10)
+			var tag: String = sym if sym != "" else TexFactory.get_item_name(req_id).substr(0, 9)
 			var rl := Label.new()
-			rl.text = "%s: %d/%d" % [tag, have, req_qty]
-			rl.add_theme_font_size_override("font_size", 11)
+			rl.text = "%s:%d/%d" % [tag, have, req_qty]
+			rl.add_theme_font_size_override("font_size", 10)
 			rl.add_theme_color_override("font_color", Color("#6CE67A") if have >= req_qty else Color("#F26C6C"))
 			req_row.add_child(rl)
 
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(96, 34)
+		b.custom_minimum_size = Vector2(82, 32)
 		b.text = "Craftear"
 		b.disabled = not can
 		b.modulate = Color("#7CE070") if can else Color(0.75, 0.75, 0.80)
@@ -1290,13 +1690,14 @@ func _populate_craft() -> void:
 			_show_notice("Crafteado: " + str(rec["label"]))
 			if out_i == 91 or out_i == 29:
 				player.advance_mission(2)
+			_populate_left_panel()
 			_populate_craft()
 		)
 		row.add_child(b)
 	if shown_cnt == 0:
 		var no_rec := Label.new()
-		no_rec.text = "Sin recetas crafteables aquí · Desactiva 'Solo crafteables' para ver todas."
-		no_rec.add_theme_font_size_override("font_size", 12)
+		no_rec.text = "Sin recetas crafteables aquí · Desactiva 'Solo crafteables'."
+		no_rec.add_theme_font_size_override("font_size", 11)
 		no_rec.add_theme_color_override("font_color", Color("#C8D4E4"))
 		craft_list.add_child(no_rec)
 
@@ -1355,8 +1756,9 @@ func _populate_furnace() -> void:
 		row.add_child(ic)
 
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(215, 32)
-		b.text = str(rec["label"])
+		b.custom_minimum_size = Vector2(250, 44)
+		b.add_theme_font_size_override("font_size", 14)
+		b.text = "🔥 Fundir: " + str(rec["label"])
 		b.disabled = not can
 		b.pressed.connect(func() -> void:
 			var f_use: int = _find_available_fuel()
@@ -1478,30 +1880,71 @@ func _open_trade() -> void:
 		var tr: Dictionary = t_raw
 		var gid: int = int(tr["give_id"])
 		var gq: int = int(tr["give_qty"])
+		var rid: int = int(tr["get_id"])
+		var rq: int = int(tr["get_qty"])
 		var have: int = player.count_item(gid)
 		var can: bool = have >= gq
 
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		trade_list.add_child(row)
+		var card := PanelContainer.new()
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.09, 0.14, 0.22, 0.92) if can else Color(0.07, 0.09, 0.14, 0.72)
+		csb.border_color = Color("#2EC4B6") if can else Color(0.45, 0.50, 0.58, 0.35)
+		csb.set_border_width_all(1)
+		csb.set_corner_radius_all(10)
+		csb.set_content_margin_all(6)
+		card.add_theme_stylebox_override("panel", csb)
+		trade_list.add_child(card)
 
-		var ic := TextureRect.new()
-		ic.texture = TexFactory.get_item_icon(int(tr["get_id"]))
-		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(30, 30)
-		row.add_child(ic)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+
+		var ic_g := TextureRect.new()
+		ic_g.texture = TexFactory.get_item_icon(gid)
+		ic_g.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ic_g.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic_g.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic_g.custom_minimum_size = Vector2(30, 30)
+		row.add_child(ic_g)
+
+		var lbl_g := Label.new()
+		lbl_g.text = "x%d %s (%d)" % [gq, TexFactory.get_item_name(gid).substr(0, 10), have]
+		lbl_g.add_theme_font_size_override("font_size", 11)
+		lbl_g.add_theme_color_override("font_color", Color("#7CE070") if can else Color("#F26C6C"))
+		row.add_child(lbl_g)
+
+		var arr := Label.new()
+		arr.text = "➜"
+		arr.add_theme_font_size_override("font_size", 16)
+		arr.add_theme_color_override("font_color", Color("#F4B942"))
+		row.add_child(arr)
+
+		var ic_r := TextureRect.new()
+		ic_r.texture = TexFactory.get_item_icon(rid)
+		ic_r.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ic_r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic_r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic_r.custom_minimum_size = Vector2(30, 30)
+		row.add_child(ic_r)
+
+		var lbl_r := Label.new()
+		lbl_r.text = "x%d %s" % [rq, TexFactory.get_item_name(rid).substr(0, 11)]
+		lbl_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl_r.add_theme_font_size_override("font_size", 11)
+		lbl_r.add_theme_color_override("font_color", Color("#FFF6E5"))
+		row.add_child(lbl_r)
 
 		var b := Button.new()
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.text = "%s  [Dar %d %s · Tienes: %d]" % [str(tr["label"]), gq, TexFactory.get_item_name(gid), have]
+		b.custom_minimum_size = Vector2(96, 32)
+		b.text = "Intercambiar"
 		b.disabled = not can
+		b.modulate = Color("#7CE070") if can else Color(0.7, 0.7, 0.75)
 		b.pressed.connect(func() -> void:
 			player.consume_item(gid, gq)
-			player.add_item(int(tr["get_id"]), int(tr["get_qty"]))
+			player.add_item(rid, rq)
 			GameState.play_sfx("craft")
-			_show_notice("Trueque completado: " + str(tr["label"]))
+			_show_notice("Trueque: " + str(tr["label"]))
 			_open_trade()
 		)
 		row.add_child(b)
@@ -1528,9 +1971,18 @@ func _on_mine_prog(pct: float) -> void:
 		mine_bar.visible = pct > 0.01
 		mine_bar.value = pct * 100.0
 
-func _on_mission(txt: String) -> void:
-	if mission_lbl != null:
-		mission_lbl.text = txt
+func _on_mission(_txt: String) -> void:
+	if mission_lbl == null or player == null:
+		return
+	if player.mission_step >= 3 or GameState.creative_mode:
+		mission_lbl.visible = false
+		return
+	mission_lbl.visible = true
+	match player.mission_step:
+		0: mission_lbl.text = "Obj: Tala madera"
+		1: mission_lbl.text = "Obj: Crea Horno o Fogata"
+		2: mission_lbl.text = "Obj: Funde Hierro o cocina"
+		_: mission_lbl.visible = false
 
 func _show_notice(msg: String) -> void:
 	if corner_lbl != null:
@@ -1544,3 +1996,35 @@ func _on_rpg(lvl: int, xp: int, xp_need: int) -> void:
 	if xp_bar != null:
 		xp_bar.max_value = float(maxi(1, xp_need))
 		xp_bar.value = float(xp)
+
+func _on_player_damaged(_amt: float) -> void:
+	_dmg_flash_a = 0.42
+	if damage_flash != null:
+		damage_flash.visible = true
+		damage_flash.color = Color(0.88, 0.12, 0.12, _dmg_flash_a)
+	# Si el jugador está en Inventario/Crafteo/Horno/Cofre/Trueque, cerrar modal al instante para defenderse
+	if active_modal == ModalType.INVENTORY or active_modal == ModalType.CRAFTING or active_modal == ModalType.FURNACE or active_modal == ModalType.CHEST or active_modal == ModalType.TRADE:
+		open_modal(ModalType.NONE)
+		_show_notice("¡Bajo ataque! Modal cerrado para defenderte")
+
+func show_zone_banner(title_txt: String, sub_txt: String, accent_col: Color = Color("#F4B942")) -> void:
+	if zone_banner_panel == null or zone_title_lbl == null or zone_sub_lbl == null:
+		return
+	zone_title_lbl.text = title_txt
+	zone_title_lbl.add_theme_color_override("font_color", accent_col)
+	zone_sub_lbl.text = sub_txt
+	var sb_cur: StyleBox = zone_banner_panel.get_theme_stylebox("panel")
+	if sb_cur is StyleBoxFlat:
+		var sbf := sb_cur as StyleBoxFlat
+		sbf.border_color = accent_col
+	_zone_banner_t = 4.0
+	zone_banner_panel.modulate.a = 0.0
+	zone_banner_panel.visible = true
+
+func _on_structure_banner(_center: Vector3, struct_type: String) -> void:
+	if struct_type == "watchtower":
+		show_zone_banner("TORRE DE VIGÍA EN RUINAS", "Escala la torre y reclama el cofre de la cima", Color("#F4B942"))
+	elif struct_type == "prism_crypt":
+		show_zone_banner("CRIPTA DEL PRISMA", "Resonantes custodian el cofre raro subterráneo", Color("#6CF4FF"))
+	elif struct_type == "tvelkron_sanctuary":
+		show_zone_banner("SANTUARIO DE TVELKRON", "Arena circular del Guardián Antiguo", Color("#FF7A38"))

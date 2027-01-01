@@ -3,11 +3,12 @@ class_name VoxelWorld
 
 signal village_discovered(center: Vector3)
 signal dungeon_discovered(center: Vector3)
+signal structure_discovered(center: Vector3, struct_type: String)
 
 const CS := 16
 const CH := 56
 const WATER_LEVEL := 24
-const ATLAS_TILES := 39.0
+const ATLAS_TILES := 40.0
 const FOLIAGE_TILES := 8.0
 const VILLAGE_REGION := 180
 const DUNGEON_REGION := 210
@@ -26,11 +27,13 @@ enum B {
 	ORE_AG = 17, ORE_SI = 18, ORE_S = 19, ORE_AL = 20, ORE_TI = 21, ORE_LI = 22,
 	CRAFT_TABLE = 23, FURNACE = 24, CHEST = 25, BED = 26, LANTERN_BLK = 27,
 	CHAIR = 28, TABLE = 29, PATH = 30, GLASS = 31, WATER = 32, BEDROCK = 33, BOOKSHELF = 34,
-	AUTUMN_LEAVES = 35, PINE_LEAVES = 36, SANDSTONE = 37, CACTUS = 38, GLOW_SHROOM = 39
+	AUTUMN_LEAVES = 35, PINE_LEAVES = 36, SANDSTONE = 37, CACTUS = 38, GLOW_SHROOM = 39, LAVA = 40,
+	TORCH = 41, PRISM_TORCH = 42
 }
 
 enum Shape {
-	FULL = 0, V_NORTH = 1, V_SOUTH = 2, V_WEST = 3, V_EAST = 4, DUAL_NS = 5, DUAL_WE = 6
+	FULL = 0, V_NORTH = 1, V_SOUTH = 2, V_WEST = 3, V_EAST = 4, DUAL_NS = 5, DUAL_WE = 6,
+	SLAB_BOTTOM = 7, STAIRS_N = 8, PILLAR = 9
 }
 
 # Tile indices in 1248x32 terrain_atlas.png (39 tiles)
@@ -73,7 +76,10 @@ const BLOCK_INFO := {
 	36: { "top": 35, "side": 35, "bot": 35, "hard": 0.38, "min_tier": 0, "tool": "hand"   }, # Hojas Pino
 	37: { "top": 36, "side": 36, "bot": 36, "hard": 1.45, "min_tier": 1, "tool": "pick"   }, # Arenisca
 	38: { "top": 37, "side": 37, "bot": 37, "hard": 0.50, "min_tier": 0, "tool": "hand"   }, # Cactus
-	39: { "top": 38, "side": 38, "bot": 38, "hard": 0.30, "min_tier": 0, "tool": "hand"   }  # Seta Bioluminiscente
+	39: { "top": 38, "side": 38, "bot": 38, "hard": 0.30, "min_tier": 0, "tool": "hand"   }, # Seta Bioluminiscente
+	40: { "top": 39, "side": 39, "bot": 39, "hard": 99.0, "min_tier": 99, "tool": "none"  }, # Lava Profunda
+	41: { "top": 12, "side": 4,  "bot": 4,  "hard": 0.12, "min_tier": 0,  "tool": "hand"  }, # Antorcha / Vela
+	42: { "top": 8,  "side": 4,  "bot": 4,  "hard": 0.12, "min_tier": 0,  "tool": "hand"  }  # Antorcha de Prisma
 }
 
 var noise_height := FastNoiseLite.new()
@@ -82,11 +88,16 @@ var noise_cave := FastNoiseLite.new()
 var noise_temp := FastNoiseLite.new()
 var noise_humid := FastNoiseLite.new()
 var noise_ore := FastNoiseLite.new()
+var noise_river := FastNoiseLite.new()
+var noise_lake := FastNoiseLite.new()
 
 var chunks: Dictionary = {} # Vector2i -> Dictionary
 var world_edits: Dictionary = {} # "x,y,z" -> int
 var chest_storage: Dictionary = {} # "x,y,z" -> Array[Dictionary]
 var light_fx_nodes: Dictionary = {} # "x,y,z" -> Node3D
+var _torch_light_pool: Array[OmniLight3D] = []
+var _light_pool_t: float = 0.0
+var _light_sources: Dictionary = {} # "x,y,z" -> Dictionary {pos, col, rng, eng}
 var discovered_villages: Array[Vector2] = []
 var _spawned_village_keys: Dictionary = {}
 var discovered_dungeons: Array[Vector2] = []
@@ -104,7 +115,7 @@ var _shutting_down: bool = false
 
 var terrain_mat: Material = null
 var water_mat: Material = null
-var foliage_mat: StandardMaterial3D = null
+var foliage_mat: ShaderMaterial = null
 var focus_target: Node3D = null
 
 var enable_collision: bool = true
@@ -146,22 +157,32 @@ func _ready() -> void:
 	noise_ore.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise_ore.frequency = 0.22
 
+	noise_river.seed = _world_seed_i + 104729
+	noise_river.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise_river.frequency = 0.0082
+
+	noise_lake.seed = _world_seed_i + 224737
+	noise_lake.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise_lake.frequency = 0.0115
+
 	# Shader ligero GL Compatibility para Greedy Meshing real sobre terrain_atlas.png
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode cull_back, depth_draw_opaque;
 uniform sampler2D atlas_tex : source_color, filter_nearest, repeat_disable;
-uniform float atlas_tiles = 39.0;
+uniform float atlas_tiles = 40.0;
 void fragment() {
 	float tile_w = 1.0 / atlas_tiles;
-	vec2 local_uv = fract(UV) * 0.96 + 0.02;
+	float inset = 0.002;
+	vec2 fuv = clamp(fract(UV), 0.0, 1.0);
+	vec2 local_uv = fuv * (1.0 - inset * 2.0) + inset;
 	vec2 atlas_uv = vec2((UV2.x + local_uv.x) * tile_w, local_uv.y);
-	vec3 tex_col = texture(atlas_tex, atlas_uv).rgb;
+	vec3 tex_col = textureLod(atlas_tex, atlas_uv, 0.0).rgb;
 	ALBEDO = tex_col * COLOR.rgb;
 	ROUGHNESS = 0.88;
 	if (UV2.y > 0.5) {
-		EMISSION = tex_col * 0.55;
+		EMISSION = tex_col * 0.82;
 	}
 }
 """
@@ -173,6 +194,7 @@ void fragment() {
 	smat.set_shader_parameter("atlas_tiles", ATLAS_TILES)
 	terrain_mat = smat
 
+	# Agua cristalina estilo Hytale (turquesa/esmeralda, ALPHA = 0.76, ondas en UVs y reflejo solar)
 	var wsh := Shader.new()
 	wsh.code = """
 shader_type spatial;
@@ -180,36 +202,63 @@ render_mode cull_disabled, blend_mix, depth_draw_never;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float wave = sin(wpos.x * 1.45 + TIME * 1.9) * cos(wpos.z * 1.35 + TIME * 1.5) * 0.055;
+	float wave = sin(wpos.x * 1.4 + TIME * 1.9) * cos(wpos.z * 1.3 + TIME * 1.5) * 0.045;
 	VERTEX.y += wave;
 }
 void fragment() {
-	float r1 = sin(wpos.x * 2.6 + TIME * 2.2) * cos(wpos.z * 2.4 - TIME * 1.8);
-	float r2 = sin((wpos.x + wpos.z) * 3.8 - TIME * 2.8);
-	float shimmer = smoothstep(0.55, 0.96, (r1 * 0.55 + r2 * 0.45) * 0.5 + 0.5);
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
-	vec3 deep_col = vec3(0.10, 0.46, 0.64);
-	vec3 sky_refl = vec3(0.58, 0.88, 0.98);
-	ALBEDO = mix(deep_col, sky_refl, clamp(fres * 0.55 + shimmer * 0.28, 0.0, 0.85));
-	ROUGHNESS = 0.14;
-	SPECULAR = 0.65;
-	ALPHA = clamp(0.70 + fres * 0.18, 0.66, 0.88);
+	vec2 uv_a = wpos.xz * 0.42 + vec2(TIME * 0.28, TIME * 0.19);
+	vec2 uv_b = wpos.xz * 0.68 - vec2(TIME * 0.22, -TIME * 0.25);
+	float w1 = sin(uv_a.x * 3.1) * cos(uv_a.y * 2.9);
+	float w2 = sin((uv_b.x + uv_b.y) * 2.6);
+	float caustic = smoothstep(0.45, 0.95, (w1 * 0.55 + w2 * 0.45) * 0.5 + 0.5);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+	vec3 turquoise = vec3(0.08, 0.62, 0.68);
+	vec3 emerald = vec3(0.14, 0.76, 0.72);
+	vec3 sun_glint = vec3(1.0, 0.96, 0.84);
+	vec3 base_col = mix(turquoise, emerald, caustic * 0.55 + fres * 0.35);
+	ALBEDO = mix(base_col, sun_glint, pow(caustic, 3.0) * 0.42 + fres * 0.22);
+	ROUGHNESS = 0.10;
+	SPECULAR = 0.82;
+	ALPHA = 0.76;
 }
 """
 	var wmat := ShaderMaterial.new()
 	wmat.shader = wsh
 	water_mat = wmat
 
+	# Follaje con viento ligero estilo Hytale (GL Compatibility 100% móvil)
+	var fsh := Shader.new()
+	fsh.code = """
+shader_type spatial;
+render_mode cull_disabled, unshaded;
+uniform sampler2D foliage_tex : source_color, filter_nearest, repeat_disable;
+uniform vec4 day_tint : source_color = vec4(1.0, 0.98, 0.92, 1.0);
+void vertex() {
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float top_w = clamp(1.0 - UV.y, 0.0, 1.0);
+	float sway = sin(TIME * 2.2 + wpos.x * 0.7 + wpos.z * 0.45) * top_w * 0.085;
+	VERTEX.x += sway;
+	VERTEX.z += sway * 0.55;
+}
+void fragment() {
+	vec4 tex = texture(foliage_tex, UV);
+	ALBEDO = tex.rgb * day_tint.rgb;
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+}
+"""
+	foliage_mat = ShaderMaterial.new()
+	foliage_mat.shader = fsh
 	var f_tex_res: Resource = load("res://assets/textures/foliage_atlas.png")
-	foliage_mat = StandardMaterial3D.new()
 	if f_tex_res is Texture2D:
-		foliage_mat.albedo_texture = f_tex_res as Texture2D
-	foliage_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	foliage_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	foliage_mat.alpha_scissor_threshold = 0.5
-	foliage_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	foliage_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	foliage_mat.albedo_color = Color(1.0, 0.99, 0.94, 1.0)
+		foliage_mat.set_shader_parameter("foliage_tex", f_tex_res)
+	foliage_mat.set_shader_parameter("day_tint", Color(1.0, 0.98, 0.92, 1.0))
+	for _li in range(6):
+		var pl := OmniLight3D.new()
+		pl.shadow_enabled = false
+		pl.visible = false
+		add_child(pl)
+		_torch_light_pool.append(pl)
 
 func _exit_tree() -> void:
 	_mutex.lock()
@@ -243,14 +292,29 @@ func terrain_height(wx: int, wz: int) -> int:
 	var b: int = get_biome_at(wx, wz)
 	var base_n: float = (noise_height.get_noise_2d(float(wx), float(wz)) + 1.0) * 0.5
 	var det_n: float = (noise_detail.get_noise_2d(float(wx), float(wz)) + 1.0) * 0.5
-	var h: float = 22.0 + base_n * 10.0 + det_n * 3.0
+	var h: float = 23.0 + base_n * 10.0 + det_n * 3.0
 	if b == Biome.SNOW_PEAKS:
 		var temp: float = noise_temp.get_noise_2d(float(wx), float(wz))
 		var peak_w: float = clampf((-temp - 0.22) * 3.2, 0.0, 1.0)
 		h += peak_w * (11.0 + base_n * 10.0)
 	elif b == Biome.DESERT:
-		h = 23.0 + base_n * 7.5 + det_n * 2.2
-	return clampi(int(h), 18, CH - 10)
+		h = 23.5 + base_n * 7.5 + det_n * 2.2
+
+	# Ríos serpenteantes y lagos naturales en superficie (protegiendo el spawn inicial)
+	var dist_spawn_sq: float = float((wx - 8) * (wx - 8) + (wz - 8) * (wz - 8))
+	if dist_spawn_sq > 225.0:
+		var rv: float = absf(noise_river.get_noise_2d(float(wx), float(wz)))
+		if rv < 0.058:
+			var r_t: float = 1.0 - (rv / 0.058)
+			var river_target: float = float(WATER_LEVEL) - 3.2 * r_t - 0.8
+			h = lerpf(h, minf(h, river_target), clampf(r_t * 1.45, 0.0, 1.0))
+		if b != Biome.DESERT:
+			var lk: float = noise_lake.get_noise_2d(float(wx), float(wz))
+			if lk < -0.46:
+				var l_t: float = clampf((-lk - 0.46) / 0.24, 0.0, 1.0)
+				var lake_target: float = float(WATER_LEVEL) - 3.8 * l_t - 0.5
+				h = lerpf(h, minf(h, lake_target), l_t)
+	return clampi(int(h), 17, CH - 10)
 
 func preload_around(world_pos: Vector3, radius: int = 0) -> void:
 	var pc := Vector2i(floori(world_pos.x / float(CS)), floori(world_pos.z / float(CS)))
@@ -282,14 +346,77 @@ func has_fire_near(pos: Vector3, radius: float = 8.5) -> bool:
 		var n: Node3D = light_fx_nodes[k]
 		if is_instance_valid(n) and n.global_position.distance_squared_to(pos) <= r2:
 			return true
+	for lk in _light_sources.keys():
+		var linfo: Dictionary = _light_sources[lk]
+		var lp: Vector3 = linfo["pos"]
+		if lp.distance_squared_to(pos) <= r2:
+			return true
 	return false
+
+func ensure_safe_respawn(target: Vector3) -> Vector3:
+	# Garantiza que el chunk de respawn y sus vecinos inmediatos estén cargados y devuelve la superficie sólida real
+	preload_around(target, 1)
+	var ix: int = floori(target.x)
+	var iz: int = floori(target.z)
+	var surf_y: int = -1
+	for y in range(CH - 2, 1, -1):
+		var a: int = un_a(get_voxel(Vector3i(ix, y, iz)))
+		if a != B.AIR and a != B.WATER and a != B.LEAVES and a != B.AUTUMN_LEAVES and a != B.PINE_LEAVES and a != B.TORCH and a != B.PRISM_TORCH:
+			surf_y = y
+			break
+	if surf_y < 2:
+		surf_y = maxi(WATER_LEVEL + 1, terrain_height(ix, iz))
+	var c := Vector2i(floori(float(ix) / float(CS)), floori(float(iz) / float(CS)))
+	_rebuild_chunk_sync(c)
+	return Vector3(float(ix) + 0.5, float(surf_y) + 1.5, float(iz) + 0.5)
+
+func is_near_any_village(pos: Vector3, min_dist: float = 60.0) -> bool:
+	var p2 := Vector2(pos.x, pos.z)
+	for vc_raw in discovered_villages:
+		var vc: Vector2 = vc_raw
+		if vc.distance_to(p2) < min_dist:
+			return true
+	var rx: int = floori(pos.x / float(VILLAGE_REGION))
+	var rz: int = floori(pos.z / float(VILLAGE_REGION))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var vi: Dictionary = get_village_center_for_region(rx + dx, rz + dz)
+			if not vi.is_empty():
+				var v2: Vector2 = Vector2(float(int(vi["x"])), float(int(vi["z"])))
+				if v2.distance_to(p2) < min_dist:
+					return true
+	return false
+
+func _update_light_pool(fpos: Vector3) -> void:
+	if _torch_light_pool.is_empty():
+		return
+	var cands: Array = []
+	for lk in _light_sources.keys():
+		var info: Dictionary = _light_sources[lk]
+		var lp: Vector3 = info["pos"]
+		var d2: float = lp.distance_squared_to(fpos)
+		if d2 <= 900.0:
+			cands.append([d2, info])
+	cands.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	for i in range(_torch_light_pool.size()):
+		var pl: OmniLight3D = _torch_light_pool[i]
+		if i < cands.size():
+			var pair: Array = cands[i]
+			var linfo: Dictionary = pair[1]
+			pl.visible = true
+			pl.global_position = linfo["pos"]
+			pl.light_color = linfo["col"]
+			pl.omni_range = float(linfo["rng"])
+			pl.light_energy = float(linfo["eng"])
+		else:
+			pl.visible = false
 
 func _process(delta: float) -> void:
 	# Modulación día/noche en hierba alta (siempre verde vibrante de día, nunca negra)
 	if foliage_mat != null:
 		var ang: float = GameState.time_of_day * TAU
 		var day_f: float = clampf((sin(ang) + 0.18) * 1.4, 0.0, 1.0)
-		foliage_mat.albedo_color = Color(0.32, 0.42, 0.36, 1.0).lerp(Color(0.98, 1.0, 0.94, 1.0), day_f)
+		foliage_mat.set_shader_parameter("day_tint", Color(0.46, 0.58, 0.78, 1.0).lerp(Color(1.0, 0.98, 0.92, 1.0), day_f))
 
 	# 1. Aplicar máximo 1 chunk terminado desde WorkerThreadPool al árbol principal por frame (60 FPS sin tirones)
 	var finished_payload: Dictionary = {}
@@ -304,6 +431,10 @@ func _process(delta: float) -> void:
 		return
 
 	var fpos: Vector3 = focus_target.global_position
+	_light_pool_t -= delta
+	if _light_pool_t <= 0.0:
+		_light_pool_t = 0.30
+		_update_light_pool(fpos)
 	var pc := Vector2i(floori(fpos.x / float(CS)), floori(fpos.z / float(CS)))
 	var rad: int = view_radius_override if view_radius_override >= 0 else clampi(GameState.view_distance_chunks, 2, 4)
 
@@ -413,6 +544,19 @@ func _snapshot_neighbor_borders(coord: Vector2i) -> Dictionary:
 		nb["nz"] = _extract_border_slice(chunks[c_nz]["data"], "nz")
 	return nb
 
+func _is_surface_cave_entrance(wx: int, y: int, wz: int, h: int) -> bool:
+	if h <= WATER_LEVEL + 2 or y < 10 or y > h:
+		return false
+	var dist_sq: int = (wx - 8) * (wx - 8) + (wz - 8) * (wz - 8)
+	if dist_sq < 256:
+		return false
+	var mouth_n: float = noise_lake.get_noise_2d(float(wx) * 1.85 + 317.0, float(wz) * 1.85 - 193.0)
+	if mouth_n > 0.58:
+		var cn: float = noise_cave.get_noise_3d(float(wx) * 1.1, float(y) * 0.95, float(wz) * 1.1)
+		if cn > 0.24:
+			return true
+	return false
+
 func _is_procedural_opaque_at(wx: int, y: int, wz: int) -> bool:
 	if y <= 1:
 		return true
@@ -424,6 +568,8 @@ func _is_procedural_opaque_at(wx: int, y: int, wz: int) -> bool:
 		var cn: float = noise_cave.get_noise_3d(float(wx), float(y) * 1.15, float(wz))
 		if cn > 0.34:
 			return false
+	if _is_surface_cave_entrance(wx, y, wz, h):
+		return false
 	return true
 
 func _acquire_chunk_nodes() -> Dictionary:
@@ -518,48 +664,44 @@ func _apply_chunk_payload(payload: Dictionary) -> void:
 	ch["plants"] = payload["plants"]
 	ch["dirty"] = false
 
-	# Asignar ArrayMesh de terreno (Greedy Meshed)
+	# Construir todos los ArrayMesh ANTES de asignar (intercambio atómico: cero parpadeo blanco en bordes)
 	var t_arrs: Array = payload["terrain_arrays"]
-	var mesh_node: MeshInstance3D = ch["mesh"]
+	var new_am: ArrayMesh = null
 	if not t_arrs.is_empty():
-		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t_arrs)
-		mesh_node.mesh = am
-	else:
-		mesh_node.mesh = null
+		new_am = ArrayMesh.new()
+		new_am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t_arrs)
 
-	# Asignar agua superficial
 	var w_arrs: Array = payload["water_arrays"]
-	var water_node: MeshInstance3D = ch["water"]
+	var new_wm: ArrayMesh = null
 	if not w_arrs.is_empty():
-		var wm := ArrayMesh.new()
-		wm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w_arrs)
-		water_node.mesh = wm
-	else:
-		water_node.mesh = null
+		new_wm = ArrayMesh.new()
+		new_wm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w_arrs)
 
-	# Asignar follaje
 	var p_arrs: Array = payload["plant_arrays"]
-	var plant_node: MeshInstance3D = ch["plants_mesh"]
+	var new_pm: ArrayMesh = null
 	if not p_arrs.is_empty():
-		var pm := ArrayMesh.new()
-		pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, p_arrs)
-		plant_node.mesh = pm
-	else:
-		plant_node.mesh = null
+		new_pm = ArrayMesh.new()
+		new_pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, p_arrs)
 
-	# Colisión ConcavePolygonShape3D directa (súper rápida)
+	var new_shape: ConcavePolygonShape3D = null
 	if enable_collision and ch["col"] != null:
 		var col_faces: PackedVector3Array = payload["col_faces"]
-		var col_node: CollisionShape3D = ch["col"]
 		if col_faces.size() >= 3:
-			var shape := ConcavePolygonShape3D.new()
-			shape.set_faces(col_faces)
-			col_node.shape = shape
-		else:
-			col_node.shape = null
+			new_shape = ConcavePolygonShape3D.new()
+			new_shape.set_faces(col_faces)
 
-	# Luces bioluminiscentes ligeras en cuevas (sin sombras, máx 2 por chunk)
+	# Intercambio atómico en un solo paso en el hilo principal
+	var mesh_node: MeshInstance3D = ch["mesh"]
+	mesh_node.mesh = new_am
+	var water_node: MeshInstance3D = ch["water"]
+	water_node.mesh = new_wm
+	var plant_node: MeshInstance3D = ch["plants_mesh"]
+	plant_node.mesh = new_pm
+	if enable_collision and ch["col"] != null:
+		var col_node: CollisionShape3D = ch["col"]
+		col_node.shape = new_shape
+
+	# Luces bioluminiscentes / lava ligeras en cuevas (sin sombras, máx 2 por chunk)
 	var root_n: Node3D = ch["root"]
 	var cave_l_pos: Array = payload["cave_light_positions"]
 	var new_lights: Array = []
@@ -567,26 +709,33 @@ func _apply_chunk_payload(payload: Dictionary) -> void:
 		var lp: Vector3 = lp_raw
 		var ol := OmniLight3D.new()
 		ol.position = lp
-		ol.light_color = Color("#48F0E8") if (int(lp.x + lp.z) % 2 == 0) else Color("#B47CFF")
-		ol.light_energy = 1.65
-		ol.omni_range = 9.5
+		if lp.y <= 6.2:
+			ol.light_color = Color("#FF6A24")
+			ol.light_energy = 2.0
+			ol.omni_range = 10.5
+		else:
+			ol.light_color = Color("#48F0E8") if (int(lp.x + lp.z) % 2 == 0) else Color("#B47CFF")
+			ol.light_energy = 1.65
+			ol.omni_range = 9.5
 		ol.shadow_enabled = false
 		root_n.add_child(ol)
 		new_lights.append(ol)
 	ch["cave_lights"] = new_lights
 
-	# Cofres con botín en ruinas del desierto
+	# Cofres persistentes con botín real en estructuras Hytale y ruinas del desierto
 	var ruin_chests: Array = payload["ruin_chests"]
 	for rc_raw in ruin_chests:
-		var rc: Vector3i = rc_raw
+		var rc: Vector3i = Vector3i.ZERO
+		var tier: String = "desert"
+		if rc_raw is Dictionary:
+			var rcd: Dictionary = rc_raw
+			rc = rcd["pos"]
+			tier = str(rcd.get("tier", "desert"))
+		elif rc_raw is Vector3i:
+			rc = rc_raw
 		var ck: String = "%d,%d,%d" % [rc.x, rc.y, rc.z]
 		if not chest_storage.has(ck):
-			chest_storage[ck] = [
-				{ "id": 44, "count": 2 }, # Lingotes de Oro
-				{ "id": 8,  "count": 2 }, # Cristales Prisma
-				{ "id": 41, "count": 4 }, # Lingotes de Hierro
-				{ "id": 146, "count": 3 } # Pan
-			]
+			chest_storage[ck] = _make_structure_loot(tier, rc)
 
 	built_chunk_count += 1
 
@@ -597,6 +746,36 @@ func _hash2(x: int, z: int) -> float:
 	var n: int = (x * 374761393 + z * 668265263 + _world_seed_i * 1597334677) & 0x7FFFFFFF
 	n = ((n ^ (n >> 13)) * 1274126177) & 0x7FFFFFFF
 	return float((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+func get_zone_info(pos: Vector3) -> Dictionary:
+	if pos.y <= 16.0:
+		return {
+			"id": 4,
+			"name": "ZONA 4 · ABISMO DE ESCORIA",
+			"sub": "Titanio, Prisma y Gólems de Escoria",
+			"col": Color("#FF7A38")
+		}
+	var b: int = get_biome_at(floori(pos.x), floori(pos.z))
+	if b == Biome.SNOW_PEAKS:
+		return {
+			"id": 3,
+			"name": "ZONA 3 · CUMBRES DEL PRISMA",
+			"sub": "Plata, Oro, Criptas y Centinelas de Cuarzo",
+			"col": Color("#78E8FF")
+		}
+	elif b == Biome.DESERT:
+		return {
+			"id": 2,
+			"name": "ZONA 2 · CAÑONES ÁRIDOS",
+			"sub": "Hierro, Estaño, Escarabajos y Santuario de Tvelkron",
+			"col": Color("#F6B84C")
+		}
+	return {
+		"id": 1,
+		"name": "ZONA 1 · PRADERAS DE TERRALUM",
+		"sub": "Madera, Cobre, Aldeas y Torres de Vigía",
+		"col": Color("#7EE67A")
+	}
 
 func get_village_center_for_region(rx: int, rz: int) -> Dictionary:
 	var roll: float = _hash2(rx * 97 + 13, rz * 131 + 29)
@@ -630,7 +809,7 @@ func _check_nearby_village(pos: Vector3) -> void:
 					discovered_villages.append(vc2)
 					emit_signal("village_discovered", Vector3(vc2.x, float(int(info["y"])), vc2.y))
 
-	# Detectar Mazmorra del Guardián de Prisma cercana
+	# Detectar Estructuras / Mazmorras Hytale cercanas (Torre de Vigía, Cripta del Prisma, Santuario de Tvelkron)
 	var drx: int = floori(pos.x / float(DUNGEON_REGION))
 	var drz: int = floori(pos.z / float(DUNGEON_REGION))
 	for dox in range(-1, 2):
@@ -644,21 +823,89 @@ func _check_nearby_village(pos: Vector3) -> void:
 				if not _spawned_dungeon_keys.has(dk):
 					_spawned_dungeon_keys[dk] = true
 					discovered_dungeons.append(dc2)
-					emit_signal("dungeon_discovered", Vector3(dc2.x, 10.0, dc2.y))
+					var stype: String = str(dinfo["type"])
+					var sy: float = 10.0 if stype == "prism_crypt" else float(int(dinfo["y"]))
+					emit_signal("structure_discovered", Vector3(dc2.x, sy, dc2.y), stype)
+
+func _make_structure_loot(tier: String, rc: Vector3i) -> Array:
+	var pick_v: int = abs(rc.x * 17 + rc.z * 31 + _world_seed_i) % 3
+	if tier == "watchtower":
+		var wep: int = 64 if pick_v == 0 else (63 if pick_v == 1 else 126)
+		return [
+			{ "id": wep, "count": 1 },      # Espada Hierro / Bronce / Arco
+			{ "id": 74,  "count": 1 },      # Pico de Hierro
+			{ "id": 155, "count": 1 },      # Piedra de Hogar
+			{ "id": 50,  "count": 4 },      # Lingotes de Bronce
+			{ "id": 55,  "count": 8 },      # Antorchas
+			{ "id": 26,  "count": 4 }       # Carne Asada
+		]
+	elif tier == "prism_crypt":
+		var acc: int = 151 if pick_v == 0 else (149 if pick_v == 1 else 150)
+		var rare_wep: int = 148 if pick_v == 0 else 65
+		return [
+			{ "id": rare_wep, "count": 1 }, # Bastón Prisma o Espada de Acero
+			{ "id": acc,      "count": 1 }, # Accesorio raro (Anillo Minero / Botas Viento / Amuleto Aéreo)
+			{ "id": 155,      "count": 1 }, # Piedra de Hogar
+			{ "id": 8,        "count": 4 }, # Cristales de Prisma
+			{ "id": 44,       "count": 3 }, # Lingotes de Oro
+			{ "id": 56,       "count": 6 }  # Antorchas de Prisma
+		]
+	elif tier == "tvelkron_sanctuary":
+		return [
+			{ "id": 68,  "count": 1 },      # Espada de Prisma
+			{ "id": 150, "count": 1 },      # Amuleto Aéreo
+			{ "id": 155, "count": 1 },      # Piedra de Hogar
+			{ "id": 52,  "count": 3 },      # Aleación de Titanio
+			{ "id": 147, "count": 1 },      # Núcleo de Prisma
+			{ "id": 56,  "count": 8 }       # Antorchas de Prisma
+		]
+	return [
+		{ "id": 44, "count": 2 }, # Lingotes de Oro
+		{ "id": 8,  "count": 2 }, # Cristales Prisma
+		{ "id": 41, "count": 4 }, # Lingotes de Hierro
+		{ "id": 146, "count": 3 } # Pan
+	]
 
 func get_dungeon_center_for_region(rx: int, rz: int) -> Dictionary:
 	var roll: float = _hash2(rx * 163 + 41, rz * 197 + 67)
-	if roll > 0.36:
+	if roll > 0.45:
 		return {}
-	var dx: int = rx * DUNGEON_REGION + 45 + int(_hash2(rx * 29, rz * 53) * float(DUNGEON_REGION - 90))
-	var dz: int = rz * DUNGEON_REGION + 45 + int(_hash2(rx * 71, rz * 89) * float(DUNGEON_REGION - 90))
+	var dx: int = rx * DUNGEON_REGION + 42 + int(_hash2(rx * 29, rz * 53) * float(DUNGEON_REGION - 84))
+	var dz: int = rz * DUNGEON_REGION + 42 + int(_hash2(rx * 71, rz * 89) * float(DUNGEON_REGION - 84))
+	var dist_origin: float = Vector2(float(dx), float(dz)).length()
 	var dist_spawn: float = Vector2(float(dx - 8), float(dz - 8)).length()
-	if dist_spawn < 78.0:
+	if dist_origin < 88.0 or dist_spawn < 88.0:
 		return {}
+	# Alinear estructura Hytale con la Zona / Bioma (Zona 1: Torre Vigía, Zona 2: Santuario Tvelkron, Zona 3: Cripta Prisma)
+	var d_biome: int = get_biome_at(dx, dz)
+	var st_idx: int = abs(rx * 31 + rz * 17 + _world_seed_i) % 3
+	var stype: String = "watchtower"
+	if d_biome == Biome.SNOW_PEAKS:
+		stype = "prism_crypt"
+	elif d_biome == Biome.DESERT:
+		stype = "tvelkron_sanctuary" if dist_origin > 125.0 else "watchtower"
+	else:
+		if st_idx == 1:
+			stype = "prism_crypt"
+		elif st_idx == 2 and dist_origin > 125.0:
+			stype = "tvelkron_sanctuary"
+		else:
+			stype = "watchtower"
+	# Garantizar separación estricta > 65 bloques respecto a cualquier aldea
+	var vrx: int = floori(float(dx) / float(VILLAGE_REGION))
+	var vrz: int = floori(float(dz) / float(VILLAGE_REGION))
+	var dp2 := Vector2(float(dx), float(dz))
+	for vox in range(-1, 2):
+		for voz in range(-1, 2):
+			var vi: Dictionary = get_village_center_for_region(vrx + vox, vrz + voz)
+			if not vi.is_empty():
+				var v2 := Vector2(float(int(vi["x"])), float(int(vi["z"])))
+				if v2.distance_to(dp2) < 66.0:
+					return {}
 	var dh: int = terrain_height(dx, dz)
-	if dh <= WATER_LEVEL + 2:
+	if dh <= WATER_LEVEL + 2 or dh >= CH - 14:
 		return {}
-	return { "x": dx, "z": dz, "y": dh, "key": "d_%d,%d" % [rx, rz] }
+	return { "x": dx, "z": dz, "y": dh, "type": stype, "key": "s_%d,%d" % [rx, rz] }
 
 func _pick_underground_ore(wx: int, y: int, wz: int, depth: int, biome: int) -> int:
 	if depth < 3 or y <= 1:
@@ -681,13 +928,14 @@ func _pick_underground_ore(wx: int, y: int, wz: int, depth: int, biome: int) -> 
 		if n_li > 0.79:
 			return B.ORE_LI
 
-	# Plata y Oro: y = 4..24 (~0.5% del volumen)
+	# Plata y Oro: y = 4..24 (más ricos en Zona 3 - Nieve/Montañas)
 	if y >= 4 and y <= 24:
+		var z3_th: float = 0.69 if biome == Biome.SNOW_PEAKS else 0.73
 		var n_au: float = noise_ore.get_noise_3d(fx + 419.0, fy * 1.1, fz - 313.0)
-		if n_au > 0.73:
+		if n_au > z3_th:
 			return B.ORE_AU
 		var n_ag: float = noise_ore.get_noise_3d(fx - 521.0, fy * 1.1, fz + 401.0)
-		if n_ag > 0.73:
+		if n_ag > z3_th:
 			return B.ORE_AG
 		var n_s: float = noise_ore.get_noise_3d(fx + 613.0, fy * 1.1, fz + 509.0)
 		if n_s > 0.76:
@@ -696,10 +944,10 @@ func _pick_underground_ore(wx: int, y: int, wz: int, depth: int, biome: int) -> 
 		if n_al > 0.76:
 			return B.ORE_AL
 
-	# Hierro: y = 4..36 (~1.2% del volumen)
+	# Hierro: y = 4..36 (más abundante en Zona 2 - Desierto/Cañones y Zona 3)
 	if y >= 4 and y <= 36:
 		var n_fe: float = noise_ore.get_noise_3d(fx + 811.0, fy * 1.05, fz - 727.0)
-		var fe_th: float = 0.65 if biome == Biome.SNOW_PEAKS else 0.68
+		var fe_th: float = 0.64 if (biome == Biome.DESERT or biome == Biome.SNOW_PEAKS) else 0.68
 		if n_fe > fe_th:
 			return B.ORE_FE
 
@@ -750,11 +998,25 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 				var blk: int = B.STONE
 				var depth: int = h - y
 
-				# Cuevas bioluminiscentes amplias (y = 6..18, nunca rompen Bedrock ni superficie)
+				# Cuevas bioluminiscentes amplias (y = 6..18) + bocas de mini-cuevas visibles en superficie seca
 				if y >= 6 and y <= 18 and depth >= 5:
 					var cn: float = noise_cave.get_noise_3d(float(wx), float(y) * 1.15, float(wz))
 					if cn > 0.34:
 						data[_idx(x, y, z)] = pack_v(B.AIR)
+						continue
+				if _is_surface_cave_entrance(wx, y, wz, h):
+					data[_idx(x, y, z)] = pack_v(B.AIR)
+					continue
+				# Pozas de lava subterránea localizadas y aleatorias (y = 2..4, nunca un mar obligatorio)
+				if y >= 2 and y <= 4 and depth >= 10:
+					var lava_n: float = noise_cave.get_noise_3d(float(wx) * 0.85 + 701.0, float(y) * 1.3, float(wz) * 0.85 - 509.0)
+					if lava_n > 0.56:
+						if y <= 3:
+							data[_idx(x, y, z)] = pack_v(B.LAVA)
+							if y == 3 and cave_lights.size() < 2 and _hash2(wx * 19, wz * 23) < 0.08:
+								cave_lights.append(Vector3(float(wx) + 0.5, float(y) + 1.2, float(wz) + 0.5))
+						else:
+							data[_idx(x, y, z)] = pack_v(B.AIR)
 						continue
 
 				if y == h:
@@ -797,8 +1059,8 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 						if cave_lights.size() < 2:
 							cave_lights.append(Vector3(float(wx) + 0.5, float(cy) + 0.6, float(wz) + 0.5))
 
-			# Vegetación y árboles por bioma
-			if h > WATER_LEVEL + 1 and h < CH - 9:
+			# Vegetación y árboles por bioma (solo sobre superficie sólida, nunca sobre bocas de cueva)
+			if h > WATER_LEVEL + 1 and h < CH - 9 and un_a(data[_idx(x, h, z)]) != B.AIR:
 				var r_tree: float = _hash2(wx * 13 + 7, wz * 29 + 11)
 				if biome == Biome.DESERT:
 					if x >= 2 and x <= CS - 3 and z >= 2 and z <= CS - 3 and r_tree < 0.011:
@@ -838,9 +1100,9 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 				var vx: int = int(vinfo["x"])
 				var vz: int = int(vinfo["z"])
 				if abs(vx - (ox + 8)) <= 24 and abs(vz - (oz + 8)) <= 24:
-					_stamp_village_into_chunk(data, ox, oz, vx, int(vinfo["y"]), vz)
+					_stamp_village_into_chunk(data, ox, oz, vx, int(vinfo["y"]), vz, plants)
 
-	# Estampar Mazmorra del Guardián de Prisma (templo antiguo + cámara subterránea luminosa)
+	# Estampar las 3 Estructuras / Mazmorras Hytale (Torre Vigía, Cripta del Prisma, Santuario de Tvelkron)
 	var drx2: int = floori(float(ox + 8) / float(DUNGEON_REGION))
 	var drz2: int = floori(float(oz + 8) / float(DUNGEON_REGION))
 	for ddox in range(-1, 2):
@@ -850,7 +1112,7 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 				var dgx: int = int(dinfo2["x"])
 				var dgz: int = int(dinfo2["z"])
 				if abs(dgx - (ox + 8)) <= 22 and abs(dgz - (oz + 8)) <= 22:
-					_stamp_prism_dungeon_into_chunk(data, ox, oz, dgx, int(dinfo2["y"]), dgz, cave_lights)
+					_stamp_hytale_structure_into_chunk(data, ox, oz, dgx, int(dinfo2["y"]), dgz, str(dinfo2["type"]), cave_lights, ruin_chests, plants)
 
 	# Aplicar ediciones guardadas del jugador en este chunk
 	for k in edits_snap.keys():
@@ -865,26 +1127,78 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 	return _build_meshes_from_data(coord, data, plants, cave_lights, ruin_chests, do_col, nb_snap)
 
 func _place_leaf_tree(data: PackedInt32Array, x: int, y0: int, z: int, leaf_blk: int) -> void:
-	for ty in range(4):
+	# Árbol orgánico estilo Hytale: raíces visibles en la base, ramas laterales, copa redondeada irregular y lianas colgantes
+	var h_var: int = 5 + (int(_hash2(x * 19 + y0, z * 31) * 2.0) % 2)
+	# 1. Raíces visibles en la base (2-3 contrafuertes apoyados en el terreno)
+	var root_dirs: Array = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+	for ri in range(4):
+		if _hash2(x * 7 + ri * 13, z * 11 + y0) < 0.68:
+			var rd: Array = root_dirs[ri]
+			var rx: int = x + int(rd[0])
+			var rz: int = z + int(rd[1])
+			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 < CH:
+				data[_idx(rx, y0, rz)] = pack_v(B.LOG)
+				if y0 - 1 >= 2 and un_a(data[_idx(rx, y0 - 1, rz)]) == B.AIR:
+					data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
+	# 2. Tronco principal + 1 o 2 ramas laterales orgánicas
+	for ty in range(h_var):
 		if y0 + ty < CH:
 			data[_idx(x, y0 + ty, z)] = pack_v(B.LOG)
-	for dy in range(2, 5):
-		var rad: int = 2 if dy < 4 else 1
+	var br_dir: Array = root_dirs[int(_hash2(x * 23, z * 41) * 4.0) % 4]
+	var br_x: int = x + int(br_dir[0])
+	var br_z: int = z + int(br_dir[1])
+	var br_y: int = y0 + h_var - 2
+	if br_x >= 1 and br_x < CS - 1 and br_z >= 1 and br_z < CS - 1 and br_y < CH:
+		data[_idx(br_x, br_y, br_z)] = pack_v(B.LOG)
+	# 3. Copa redondeada irregular multicapa
+	for dy in range(h_var - 2, h_var + 2):
+		var is_top: bool = (dy == h_var + 1)
+		var is_mid: bool = (dy == h_var - 1 or dy == h_var)
+		var rad: int = 1 if is_top else 2
 		for dx in range(-rad, rad + 1):
 			for dz in range(-rad, rad + 1):
-				if abs(dx) == rad and abs(dz) == rad and dy == 4:
+				if rad == 2 and abs(dx) == 2 and abs(dz) == 2:
+					if not is_mid or _hash2((x + dx) * 17, (z + dz) * 29 + dy) > 0.32:
+						continue
+				if is_top and abs(dx) == 1 and abs(dz) == 1 and _hash2((x + dx) * 13, (z + dz) * 37) > 0.45:
 					continue
 				var lx: int = x + dx; var ly: int = y0 + dy; var lz: int = z + dz
 				if lx >= 0 and lx < CS and lz >= 0 and lz < CS and ly < CH:
 					if un_a(data[_idx(lx, ly, lz)]) == B.AIR:
 						data[_idx(lx, ly, lz)] = pack_v(leaf_blk)
+	# 4. Hojas / lianas colgantes orgánicas desde el borde inferior de la copa
+	var vine_y0: int = y0 + h_var - 3
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			if abs(dx) == 2 or abs(dz) == 2:
+				if abs(dx) == 2 and abs(dz) == 2:
+					continue
+				var vr: float = _hash2((x + dx) * 43 + y0, (z + dz) * 59)
+				if vr < 0.36:
+					var vlen: int = 2 if vr < 0.14 else 1
+					for vy in range(vlen):
+						var lx: int = x + dx; var ly: int = vine_y0 - vy; var lz: int = z + dz
+						if lx >= 0 and lx < CS and lz >= 0 and lz < CS and ly > y0 and ly < CH:
+							if un_a(data[_idx(lx, ly, lz)]) == B.AIR:
+								data[_idx(lx, ly, lz)] = pack_v(leaf_blk)
 
 func _place_pine_tree(data: PackedInt32Array, x: int, y0: int, z: int) -> void:
-	for ty in range(6):
+	# Pino orgánico estilo Hytale con raíces visibles y ramas escalonadas
+	var h_pine: int = 7 + (int(_hash2(x * 11, z * 23 + y0) * 2.0) % 2)
+	var root_dirs: Array = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+	for ri in range(4):
+		if _hash2(x * 17 + ri * 7, z * 29) < 0.55:
+			var rd: Array = root_dirs[ri]
+			var rx: int = x + int(rd[0]); var rz: int = z + int(rd[1])
+			if rx >= 0 and rx < CS and rz >= 0 and rz < CS and y0 < CH:
+				data[_idx(rx, y0, rz)] = pack_v(B.LOG)
+				if y0 - 1 >= 2 and un_a(data[_idx(rx, y0 - 1, rz)]) == B.AIR:
+					data[_idx(rx, y0 - 1, rz)] = pack_v(B.LOG)
+	for ty in range(h_pine):
 		if y0 + ty < CH:
 			data[_idx(x, y0 + ty, z)] = pack_v(B.LOG)
-	for dy in range(2, 7):
-		var rad: int = 2 if dy <= 3 else (1 if dy <= 5 else 0)
+	for dy in range(2, h_pine + 2):
+		var rad: int = 2 if (dy == 2 or dy == 3 or dy == 5) else (1 if dy <= h_pine else 0)
 		for dx in range(-rad, rad + 1):
 			for dz in range(-rad, rad + 1):
 				if rad == 2 and abs(dx) == 2 and abs(dz) == 2:
@@ -917,11 +1231,11 @@ func _set_if_in_chunk(data: PackedInt32Array, ox: int, oz: int, wx: int, wy: int
 	if lx >= 0 and lx < CS and lz >= 0 and lz < CS and wy >= 2 and wy < CH:
 		data[_idx(lx, wy, lz)] = val
 
-func _stamp_village_into_chunk(data: PackedInt32Array, ox: int, oz: int, vx: int, vy: int, vz: int) -> void:
+func _stamp_village_into_chunk(data: PackedInt32Array, ox: int, oz: int, vx: int, vy: int, vz: int, plants: Array) -> void:
 	for dx in range(-5, 6):
 		for dz in range(-5, 6):
 			_set_if_in_chunk(data, ox, oz, vx + dx, vy, vz + dz, pack_v(B.PATH))
-			for cy in range(1, 6):
+			for cy in range(1, 10):
 				_set_if_in_chunk(data, ox, oz, vx + dx, vy + cy, vz + dz, pack_v(B.AIR))
 	for py in range(1, 4):
 		_set_if_in_chunk(data, ox, oz, vx, vy + py, vz, pack_v(B.LOG))
@@ -951,20 +1265,114 @@ func _stamp_village_into_chunk(data: PackedInt32Array, ox: int, oz: int, vx: int
 		_set_if_in_chunk(data, ox, oz, hx - 1, vy + 1, hz - 1, pack_v(B.BED))
 		_set_if_in_chunk(data, ox, oz, hx + 1, vy + 1, hz - 1, pack_v(B.CHEST))
 		_set_if_in_chunk(data, ox, oz, hx, vy + 3, hz, pack_v(B.LANTERN_BLK))
+		for cy_top in range(5, 11):
+			for dx_t in range(-3, 4):
+				for dz_t in range(-3, 4):
+					_set_if_in_chunk(data, ox, oz, hx + dx_t, vy + cy_top, hz + dz_t, pack_v(B.AIR))
+	# Limpiar TODA hierba alta y flores sobre la plaza y dentro/alrededor de las casas
+	var pi: int = plants.size() - 1
+	while pi >= 0:
+		var pitem: Array = plants[pi]
+		var ppos: Vector3 = pitem[0]
+		var px_i: int = floori(ppos.x)
+		var pz_i: int = floori(ppos.z)
+		var in_vil: bool = (abs(px_i - vx) <= 6 and abs(pz_i - vz) <= 6)
+		if not in_vil:
+			for h_chk_raw in houses:
+				var h_chk: Array = h_chk_raw
+				if abs(px_i - int(h_chk[0])) <= 3 and abs(pz_i - int(h_chk[1])) <= 3:
+					in_vil = true
+					break
+		if in_vil:
+			plants.remove_at(pi)
+		pi -= 1
 
-func _stamp_prism_dungeon_into_chunk(data: PackedInt32Array, ox: int, oz: int, dgx: int, surf_y: int, dgz: int, cave_lights: Array) -> void:
-	# 1. Templo antiguo en superficie (ruina 7x7 con 4 pilares de Prisma luminosos)
+func _clear_plants_in_radius(plants: Array, cx: int, cz: int, rad: int) -> void:
+	var pi: int = plants.size() - 1
+	while pi >= 0:
+		var pitem: Array = plants[pi]
+		var ppos: Vector3 = pitem[0]
+		if abs(floori(ppos.x) - cx) <= rad and abs(floori(ppos.z) - cz) <= rad:
+			plants.remove_at(pi)
+		pi -= 1
+
+func _stamp_hytale_structure_into_chunk(data: PackedInt32Array, ox: int, oz: int, dgx: int, surf_y: int, dgz: int, stype: String, cave_lights: Array, ruin_chests: Array, plants: Array) -> void:
+	if stype == "watchtower":
+		_stamp_watchtower_into_chunk(data, ox, oz, dgx, surf_y, dgz, cave_lights, ruin_chests, plants)
+	elif stype == "tvelkron_sanctuary":
+		_stamp_tvelkron_sanctuary_into_chunk(data, ox, oz, dgx, surf_y, dgz, cave_lights, ruin_chests, plants)
+	else:
+		_stamp_prism_crypt_into_chunk(data, ox, oz, dgx, surf_y, dgz, cave_lights, ruin_chests, plants)
+
+func _stamp_watchtower_into_chunk(data: PackedInt32Array, ox: int, oz: int, dgx: int, surf_y: int, dgz: int, cave_lights: Array, ruin_chests: Array, plants: Array) -> void:
+	# 1) TORRE DE VIGÍA EN RUINAS: piedra musgosa/labrada 7x7, 11 bloques de alto, escalera interior en espiral, antorchas y cofre en la cima
+	_clear_plants_in_radius(plants, dgx, dgz, 5)
+	var top_y: int = mini(CH - 4, surf_y + 10)
+	for dx in range(-3, 4):
+		for dz in range(-3, 4):
+			# Cimentación sólida para evitar muros flotantes en colinas
+			for fy in range(surf_y - 3, surf_y + 1):
+				_set_if_in_chunk(data, ox, oz, dgx + dx, fy, dgz + dz, pack_v(B.BRICK))
+			var is_wall: bool = (abs(dx) == 3 or abs(dz) == 3)
+			var is_corner: bool = (abs(dx) == 3 and abs(dz) == 3)
+			var is_door: bool = (dz == 3 and abs(dx) <= 1)
+			for y in range(surf_y + 1, top_y):
+				if is_wall:
+					if is_door and y <= surf_y + 3:
+						_set_if_in_chunk(data, ox, oz, dgx + dx, y, dgz + dz, pack_v(B.AIR))
+					elif (dx == 0 or dz == 0) and (y == surf_y + 5 or y == surf_y + 8):
+						_set_if_in_chunk(data, ox, oz, dgx + dx, y, dgz + dz, pack_v(B.AIR))
+					else:
+						var wblk: int = B.STONE if (_hash2((dgx + dx) * 17 + y, (dgz + dz) * 31) < 0.25) else B.BRICK
+						_set_if_in_chunk(data, ox, oz, dgx + dx, y, dgz + dz, pack_v(wblk))
+				else:
+					_set_if_in_chunk(data, ox, oz, dgx + dx, y, dgz + dz, pack_v(B.AIR))
+			# Plataforma superior en la cima (dejando hueco de llegada de escalera en (-1, -1))
+			if not (dx == -1 and dz == -1):
+				_set_if_in_chunk(data, ox, oz, dgx + dx, top_y, dgz + dz, pack_v(B.PLANKS if not is_wall else B.BRICK))
+			else:
+				_set_if_in_chunk(data, ox, oz, dgx + dx, top_y, dgz + dz, pack_v(B.AIR))
+			# Almenas en ruinas en la cima
+			if is_wall and (is_corner or ((dx + dz) % 2 == 0 and _hash2(dgx + dx, dgz + dz) > 0.25)):
+				_set_if_in_chunk(data, ox, oz, dgx + dx, top_y + 1, dgz + dz, pack_v(B.BRICK))
+			else:
+				_set_if_in_chunk(data, ox, oz, dgx + dx, top_y + 1, dgz + dz, pack_v(B.AIR))
+	# Pilar central de madera + escalera interior en espiral
+	var spiral: Array = [
+		[1, 2], [2, 1], [2, 0], [2, -1], [1, -2], [0, -2], [-1, -2], [-2, -1], [-2, 0], [-2, 1]
+	]
+	for sy in range(surf_y + 1, top_y):
+		_set_if_in_chunk(data, ox, oz, dgx, sy, dgz, pack_v(B.LOG))
+		var step: Array = spiral[(sy - (surf_y + 1)) % spiral.size()]
+		_set_if_in_chunk(data, ox, oz, dgx + int(step[0]), sy, dgz + int(step[1]), pack_v(B.PLANKS))
+	# Antorchas en entrada y cima + Cofre de botín en la cima
+	_set_if_in_chunk(data, ox, oz, dgx - 2, surf_y + 1, dgz + 2, pack_v(B.TORCH))
+	_set_if_in_chunk(data, ox, oz, dgx + 2, surf_y + 1, dgz + 2, pack_v(B.TORCH))
+	_set_if_in_chunk(data, ox, oz, dgx - 2, top_y + 1, dgz + 2, pack_v(B.TORCH))
+	_set_if_in_chunk(data, ox, oz, dgx + 2, top_y + 1, dgz - 2, pack_v(B.TORCH))
+	_set_if_in_chunk(data, ox, oz, dgx + 1, top_y + 1, dgz + 1, pack_v(B.CHEST))
+	if dgx + 1 >= ox and dgx + 1 < ox + CS and dgz + 1 >= oz and dgz + 1 < oz + CS:
+		ruin_chests.append({ "pos": Vector3i(dgx + 1, top_y + 1, dgz + 1), "tier": "watchtower" })
+	if dgx >= ox and dgx < ox + CS and dgz >= oz and dgz < oz + CS:
+		cave_lights.append(Vector3(float(dgx) + 0.5, float(top_y) + 1.5, float(dgz) + 0.5))
+
+func _stamp_prism_crypt_into_chunk(data: PackedInt32Array, ox: int, oz: int, dgx: int, surf_y: int, dgz: int, cave_lights: Array, ruin_chests: Array, plants: Array) -> void:
+	# 2) CRIPTA DEL PRISMA: arco de piedra en superficie que desciende a una sala subterránea iluminada con cristales, Resonantes y cofre raro
+	_clear_plants_in_radius(plants, dgx, dgz, 5)
 	for dx in range(-3, 4):
 		for dz in range(-3, 4):
 			_set_if_in_chunk(data, ox, oz, dgx + dx, surf_y, dgz + dz, pack_v(B.BRICK))
 			for cy in range(1, 7):
 				_set_if_in_chunk(data, ox, oz, dgx + dx, surf_y + cy, dgz + dz, pack_v(B.AIR))
+	# Arco de piedra monumental en superficie coronado con Prisma
 	for px in [-3, 3]:
-		for pz in [-3, 3]:
-			for cy in range(1, 5):
-				var blk: int = B.PRISM if cy == 4 else B.BRICK
-				_set_if_in_chunk(data, ox, oz, dgx + px, surf_y + cy, dgz + pz, pack_v(blk))
-	# 2. Entrada subterránea con escalera de piedra labrada hacia la arena (y = 8..surf_y)
+		for cy in range(1, 6):
+			_set_if_in_chunk(data, ox, oz, dgx + px, surf_y + cy, dgz + 2, pack_v(B.PRISM if cy == 5 else B.BRICK))
+	for ax in range(-2, 3):
+		_set_if_in_chunk(data, ox, oz, dgx + ax, surf_y + 5, dgz + 2, pack_v(B.PRISM if ax == 0 else B.BRICK))
+	_set_if_in_chunk(data, ox, oz, dgx - 2, surf_y + 1, dgz + 2, pack_v(B.PRISM_TORCH))
+	_set_if_in_chunk(data, ox, oz, dgx + 2, surf_y + 1, dgz + 2, pack_v(B.PRISM_TORCH))
+	# Escalera de descenso iluminada hacia la cripta subterránea (y = 8..surf_y)
 	var step_i: int = 0
 	for sy in range(surf_y, 8, -1):
 		for ex in range(-1, 2):
@@ -975,7 +1383,7 @@ func _stamp_prism_dungeon_into_chunk(data: PackedInt32Array, ox: int, oz: int, d
 		if sy % 4 == 0:
 			_set_if_in_chunk(data, ox, oz, dgx - 2, sy, dgz, pack_v(B.PRISM))
 		step_i += 1
-	# 3. Cámara subterránea del Guardián de Prisma (13x7x13 en y = 8..15)
+	# Sala subterránea del Prisma (13x7x13 en y = 8..15)
 	for ax in range(-6, 7):
 		for az in range(-6, 7):
 			_set_if_in_chunk(data, ox, oz, dgx + ax, 8, dgz + az, pack_v(B.BRICK))
@@ -987,19 +1395,85 @@ func _stamp_prism_dungeon_into_chunk(data: PackedInt32Array, ox: int, oz: int, d
 					_set_if_in_chunk(data, ox, oz, dgx + ax, ay, dgz + az, pack_v(wblk))
 				else:
 					_set_if_in_chunk(data, ox, oz, dgx + ax, ay, dgz + az, pack_v(B.AIR))
-	# Pilares de cristal en las 4 esquinas interiores de la arena
 	for cx in [-4, 4]:
 		for cz in [-4, 4]:
 			for ay in range(9, 14):
 				_set_if_in_chunk(data, ox, oz, dgx + cx, ay, dgz + cz, pack_v(B.PRISM if ay == 11 else B.BRICK))
+			_set_if_in_chunk(data, ox, oz, dgx + cx, 9, dgz + cz + (-1 if cz > 0 else 1), pack_v(B.PRISM_TORCH))
+	# Altar de cofre raro en el fondo de la Cripta
+	_set_if_in_chunk(data, ox, oz, dgx, 9, dgz - 4, pack_v(B.CHEST))
+	if dgx >= ox and dgx < ox + CS and dgz - 4 >= oz and dgz - 4 < oz + CS:
+		ruin_chests.append({ "pos": Vector3i(dgx, 9, dgz - 4), "tier": "prism_crypt" })
 	if dgx >= ox and dgx < ox + CS and dgz >= oz and dgz < oz + CS:
 		cave_lights.append(Vector3(float(dgx) + 0.5, 12.5, float(dgz) + 0.5))
 
+func _stamp_tvelkron_sanctuary_into_chunk(data: PackedInt32Array, ox: int, oz: int, dgx: int, surf_y: int, dgz: int, cave_lights: Array, ruin_chests: Array, plants: Array) -> void:
+	# 3) SANTUARIO DE TVELKRON: arena circular de piedra (radio 9) con 8 pilares, antorchas y cofre épico a > 120 bloques del origen
+	_clear_plants_in_radius(plants, dgx, dgz, 10)
+	for dx in range(-9, 10):
+		for dz in range(-9, 10):
+			var r2: int = dx * dx + dz * dz
+			if r2 <= 81:
+				for fy in range(surf_y - 3, surf_y):
+					_set_if_in_chunk(data, ox, oz, dgx + dx, fy, dgz + dz, pack_v(B.STONE))
+				var floor_blk: int = B.BRICK if (r2 >= 58 or r2 <= 9) else B.PATH
+				_set_if_in_chunk(data, ox, oz, dgx + dx, surf_y, dgz + dz, pack_v(floor_blk))
+				for cy in range(1, 10):
+					_set_if_in_chunk(data, ox, oz, dgx + dx, surf_y + cy, dgz + dz, pack_v(B.AIR))
+				# Muro bajo perimetral con 4 entradas cardinales
+				if r2 >= 66 and abs(dx) > 1 and abs(dz) > 1:
+					_set_if_in_chunk(data, ox, oz, dgx + dx, surf_y + 1, dgz + dz, pack_v(B.BRICK))
+	# 8 pilares rituales con coronas de Prisma y antorchas alrededor de la arena
+	var pillars: Array = [
+		[7, 0], [-7, 0], [0, 7], [0, -7],
+		[5, 5], [-5, 5], [5, -5], [-5, -5]
+	]
+	for p_raw in pillars:
+		var pp: Array = p_raw
+		var px: int = dgx + int(pp[0])
+		var pz: int = dgz + int(pp[1])
+		for cy in range(1, 6):
+			var blk: int = B.PRISM if cy == 5 else B.BRICK
+			_set_if_in_chunk(data, ox, oz, px, surf_y + cy, pz, pack_v(blk))
+		_set_if_in_chunk(data, ox, oz, px, surf_y + 6, pz, pack_v(B.TORCH))
+	# Altar central y cofre épico del Santuario
+	_set_if_in_chunk(data, ox, oz, dgx, surf_y + 1, dgz, pack_v(B.PRISM))
+	_set_if_in_chunk(data, ox, oz, dgx, surf_y + 1, dgz - 2, pack_v(B.CHEST))
+	if dgx >= ox and dgx < ox + CS and dgz - 2 >= oz and dgz - 2 < oz + CS:
+		ruin_chests.append({ "pos": Vector3i(dgx, surf_y + 1, dgz - 2), "tier": "tvelkron_sanctuary" })
+	if dgx >= ox and dgx < ox + CS and dgz >= oz and dgz < oz + CS:
+		cave_lights.append(Vector3(float(dgx) + 0.5, float(surf_y) + 4.0, float(dgz) + 0.5))
+
 func _is_block_opaque_val(v: int) -> bool:
 	var a: int = un_a(v)
-	if a == B.AIR or a == B.WATER or a == B.GLASS or a == B.CAMPFIRE or a == B.BED or a == B.CHAIR or a == B.TABLE or a == B.GLOW_SHROOM:
+	if a == B.AIR or a == B.WATER or a == B.GLASS or a == B.CAMPFIRE or a == B.BED or a == B.CHAIR or a == B.TABLE or a == B.GLOW_SHROOM or a == B.TORCH or a == B.PRISM_TORCH:
 		return false
 	return un_s(v) == Shape.FULL
+
+const AO_LUT := [1.0, 0.86, 0.73, 0.60]
+
+static func _ao_dark(s1: int, s2: int, c: int) -> int:
+	if s1 == 1 and s2 == 1:
+		return 3
+	return s1 + s2 + c
+
+func _sample_op(opaque: PackedByteArray, x: int, y: int, z: int, has_px: bool, has_nx: bool, has_pz: bool, has_nz: bool, nb_px: PackedByteArray, nb_nx: PackedByteArray, nb_pz: PackedByteArray, nb_nz: PackedByteArray) -> int:
+	if y < 0 or y >= CH:
+		return 0
+	if x >= 0 and x < CS and z >= 0 and z < CS:
+		return int(opaque[_idx(x, y, z)])
+	if x == CS and z >= 0 and z < CS and has_px:
+		return int(nb_px[y * CS + z])
+	if x == -1 and z >= 0 and z < CS and has_nx:
+		return int(nb_nx[y * CS + z])
+	if z == CS and x >= 0 and x < CS and has_pz:
+		return int(nb_pz[y * CS + x])
+	if z == -1 and x >= 0 and x < CS and has_nz:
+		return int(nb_nz[y * CS + x])
+	return 0
+
+func _pack_ao_bits(d0: int, d1: int, d2: int, d3: int) -> int:
+	return ((d0 & 3) | ((d1 & 3) << 2) | ((d2 & 3) << 4) | ((d3 & 3) << 6)) << 11
 
 func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Array, cave_lights: Array, ruin_chests: Array, do_col: bool, nb_snap: Dictionary = {}) -> Dictionary:
 	var ox: int = coord.x * CS
@@ -1055,11 +1529,35 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 					continue
 				if opaque[z_off + x] == 1:
 					var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
-					var emit_bit: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK) else 0
+					var emit_bit: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK or a == B.LAVA) else 0
 					if y + 1 >= CH or opaque[_idx(x, y + 1, z)] == 0:
-						mask_up[z * CS + x] = int(info["top"]) | emit_bit
+						var ao_u: int = 0
+						if emit_bit == 0 and y + 1 < CH:
+							var ny_u: int = y + 1
+							var s_nx: int = _sample_op(opaque, x - 1, ny_u, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_px: int = _sample_op(opaque, x + 1, ny_u, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_nz: int = _sample_op(opaque, x, ny_u, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_pz: int = _sample_op(opaque, x, ny_u, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var c0: int = _sample_op(opaque, x - 1, ny_u, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var c1: int = _sample_op(opaque, x + 1, ny_u, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var c2: int = _sample_op(opaque, x + 1, ny_u, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var c3: int = _sample_op(opaque, x - 1, ny_u, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_u = _pack_ao_bits(_ao_dark(s_nx, s_pz, c0), _ao_dark(s_px, s_pz, c1), _ao_dark(s_px, s_nz, c2), _ao_dark(s_nx, s_nz, c3))
+						mask_up[z * CS + x] = int(info["top"]) | emit_bit | ao_u
 					if y > 0 and opaque[_idx(x, y - 1, z)] == 0:
-						mask_dn[z * CS + x] = int(info["bot"]) | emit_bit
+						var ao_d: int = 0
+						if emit_bit == 0:
+							var ny_d: int = y - 1
+							var s_nx2: int = _sample_op(opaque, x - 1, ny_d, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_px2: int = _sample_op(opaque, x + 1, ny_d, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_nz2: int = _sample_op(opaque, x, ny_d, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var s_pz2: int = _sample_op(opaque, x, ny_d, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cd0: int = _sample_op(opaque, x - 1, ny_d, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cd1: int = _sample_op(opaque, x + 1, ny_d, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cd2: int = _sample_op(opaque, x + 1, ny_d, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cd3: int = _sample_op(opaque, x - 1, ny_d, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_d = _pack_ao_bits(_ao_dark(s_nx2, s_nz2, cd0), _ao_dark(s_px2, s_nz2, cd1), _ao_dark(s_px2, s_pz2, cd2), _ao_dark(s_nx2, s_pz2, cd3))
+						mask_dn[z * CS + x] = int(info["bot"]) | emit_bit | ao_d
 				else:
 					# Bloques especiales (muebles, vidrio, losas verticales, seta luminosa)
 					_emit_special_block(verts, norms, uvs, uv2s, cols, col_faces, ox + x, y, oz + z, v, do_col)
@@ -1088,8 +1586,20 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 					if exposed:
 						var a: int = un_a(data[y_off + x])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
-						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK) else 0
-						mask_z[y * CS + x] = int(info["side"]) | eb
+						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK or a == B.LAVA) else 0
+						var ao_z: int = 0
+						if eb == 0:
+							var nz_p: int = z + 1
+							var sxn: int = _sample_op(opaque, x - 1, y, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var sxp: int = _sample_op(opaque, x + 1, y, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syn: int = _sample_op(opaque, x, y - 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syp: int = _sample_op(opaque, x, y + 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cz0: int = _sample_op(opaque, x - 1, y - 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cz1: int = _sample_op(opaque, x + 1, y - 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cz2: int = _sample_op(opaque, x + 1, y + 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cz3: int = _sample_op(opaque, x - 1, y + 1, nz_p, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_z = _pack_ao_bits(_ao_dark(sxn, syn, cz0), _ao_dark(sxp, syn, cz1), _ao_dark(sxp, syp, cz2), _ao_dark(sxn, syp, cz3))
+						mask_z[y * CS + x] = int(info["side"]) | eb | ao_z
 		_greedy_emit_z(mask_z, oz + z + 1, ox, true, verts, norms, uvs, uv2s, cols, col_faces, do_col)
 
 		# -Z
@@ -1106,8 +1616,20 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 					if exposed:
 						var a: int = un_a(data[y_off + x])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
-						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK) else 0
-						mask_z[y * CS + x] = int(info["side"]) | eb
+						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK or a == B.LAVA) else 0
+						var ao_z2: int = 0
+						if eb == 0:
+							var nz_n: int = z - 1
+							var sxn2: int = _sample_op(opaque, x - 1, y, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var sxp2: int = _sample_op(opaque, x + 1, y, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syn2: int = _sample_op(opaque, x, y - 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syp2: int = _sample_op(opaque, x, y + 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cn0: int = _sample_op(opaque, x + 1, y - 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cn1: int = _sample_op(opaque, x - 1, y - 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cn2: int = _sample_op(opaque, x - 1, y + 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cn3: int = _sample_op(opaque, x + 1, y + 1, nz_n, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_z2 = _pack_ao_bits(_ao_dark(sxp2, syn2, cn0), _ao_dark(sxn2, syn2, cn1), _ao_dark(sxn2, syp2, cn2), _ao_dark(sxp2, syp2, cn3))
+						mask_z[y * CS + x] = int(info["side"]) | eb | ao_z2
 		_greedy_emit_z(mask_z, oz + z, ox, false, verts, norms, uvs, uv2s, cols, col_faces, do_col)
 
 	# === 3. GREEDY MESHING 2D EN CARAS +X (ESTE) Y -X (OESTE) ===
@@ -1127,8 +1649,20 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 					if exposed:
 						var a: int = un_a(data[y_off + z * CS])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
-						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK) else 0
-						mask_x[y * CS + z] = int(info["side"]) | eb
+						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK or a == B.LAVA) else 0
+						var ao_x: int = 0
+						if eb == 0:
+							var nx_p: int = x + 1
+							var szn: int = _sample_op(opaque, nx_p, y, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var szp: int = _sample_op(opaque, nx_p, y, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syn3: int = _sample_op(opaque, nx_p, y - 1, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syp3: int = _sample_op(opaque, nx_p, y + 1, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cx0: int = _sample_op(opaque, nx_p, y - 1, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cx1: int = _sample_op(opaque, nx_p, y - 1, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cx2: int = _sample_op(opaque, nx_p, y + 1, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cx3: int = _sample_op(opaque, nx_p, y + 1, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_x = _pack_ao_bits(_ao_dark(szp, syn3, cx0), _ao_dark(szn, syn3, cx1), _ao_dark(szn, syp3, cx2), _ao_dark(szp, syp3, cx3))
+						mask_x[y * CS + z] = int(info["side"]) | eb | ao_x
 		_greedy_emit_x(mask_x, ox + x + 1, oz, true, verts, norms, uvs, uv2s, cols, col_faces, do_col)
 
 		# -X
@@ -1145,8 +1679,20 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 					if exposed:
 						var a: int = un_a(data[y_off + z * CS])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
-						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK) else 0
-						mask_x[y * CS + z] = int(info["side"]) | eb
+						var eb: int = 1024 if (a == B.PRISM or a == B.LANTERN_BLK or a == B.LAVA) else 0
+						var ao_x2: int = 0
+						if eb == 0:
+							var nx_n: int = x - 1
+							var szn2: int = _sample_op(opaque, nx_n, y, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var szp2: int = _sample_op(opaque, nx_n, y, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syn4: int = _sample_op(opaque, nx_n, y - 1, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var syp4: int = _sample_op(opaque, nx_n, y + 1, z, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cxn0: int = _sample_op(opaque, nx_n, y - 1, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cxn1: int = _sample_op(opaque, nx_n, y - 1, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cxn2: int = _sample_op(opaque, nx_n, y + 1, z + 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							var cxn3: int = _sample_op(opaque, nx_n, y + 1, z - 1, has_px, has_nx, has_pz, has_nz, nb_px, nb_nx, nb_pz, nb_nz)
+							ao_x2 = _pack_ao_bits(_ao_dark(szn2, syn4, cxn0), _ao_dark(szp2, syn4, cxn1), _ao_dark(szp2, syp4, cxn2), _ao_dark(szn2, syp4, cxn3))
+						mask_x[y * CS + z] = int(info["side"]) | eb | ao_x2
 		_greedy_emit_x(mask_x, ox + x, oz, false, verts, norms, uvs, uv2s, cols, col_faces, do_col)
 
 	var t_arrs: Array = []
@@ -1217,15 +1763,40 @@ func _push_quad(verts: PackedVector3Array, norms: PackedVector3Array, uvs: Packe
 	var tile_idx: float = float(tile_packed & 0x3FF)
 	var emit_f: float = 1.0 if (tile_packed & 1024) != 0 else 0.0
 	var uv2_v := Vector2(tile_idx, emit_f)
-	var c := Color(shade, shade, shade, 1.0)
-	verts.append(p0); verts.append(p2); verts.append(p1)
-	verts.append(p0); verts.append(p3); verts.append(p2)
+	var ao_raw: int = (tile_packed >> 11) & 0xFF
+	var d0: int = ao_raw & 3
+	var d1: int = (ao_raw >> 2) & 3
+	var d2: int = (ao_raw >> 4) & 3
+	var d3: int = (ao_raw >> 6) & 3
+	var s0: float = shade * float(AO_LUT[d0])
+	var s1: float = shade * float(AO_LUT[d1])
+	var s2: float = shade * float(AO_LUT[d2])
+	var s3: float = shade * float(AO_LUT[d3])
+	var c0 := Color(s0, s0, s0, 1.0)
+	var c1 := Color(s1, s1, s1, 1.0)
+	var c2 := Color(s2, s2, s2, 1.0)
+	var c3 := Color(s3, s3, s3, 1.0)
+	var uv0 := Vector2(0.0, h_span)
+	var uv1 := Vector2(w_span, h_span)
+	var uv2 := Vector2(w_span, 0.0)
+	var uv3 := Vector2(0.0, 0.0)
+	if d0 + d2 > d1 + d3:
+		verts.append(p1); verts.append(p0); verts.append(p3)
+		verts.append(p1); verts.append(p3); verts.append(p2)
+		cols.append(c1); cols.append(c0); cols.append(c3)
+		cols.append(c1); cols.append(c3); cols.append(c2)
+		uvs.append(uv1); uvs.append(uv0); uvs.append(uv3)
+		uvs.append(uv1); uvs.append(uv3); uvs.append(uv2)
+	else:
+		verts.append(p0); verts.append(p2); verts.append(p1)
+		verts.append(p0); verts.append(p3); verts.append(p2)
+		cols.append(c0); cols.append(c2); cols.append(c1)
+		cols.append(c0); cols.append(c3); cols.append(c2)
+		uvs.append(uv0); uvs.append(uv2); uvs.append(uv1)
+		uvs.append(uv0); uvs.append(uv3); uvs.append(uv2)
 	for _i in range(6):
 		norms.append(n)
 		uv2s.append(uv2_v)
-		cols.append(c)
-	uvs.append(Vector2(0.0, h_span)); uvs.append(Vector2(w_span, 0.0)); uvs.append(Vector2(w_span, h_span))
-	uvs.append(Vector2(0.0, h_span)); uvs.append(Vector2(0.0, 0.0)); uvs.append(Vector2(w_span, 0.0))
 	if add_col:
 		col_faces.append(p0); col_faces.append(p2); col_faces.append(p1)
 		col_faces.append(p0); col_faces.append(p3); col_faces.append(p2)
@@ -1373,6 +1944,24 @@ func _emit_special_block(verts: PackedVector3Array, norms: PackedVector3Array, u
 	var a: int = un_a(v)
 	var s: int = un_s(v)
 	var o := Vector3(float(wx), float(y), float(wz))
+	if a == B.TORCH or a == B.PRISM_TORCH:
+		var flame_blk: int = B.PRISM if a == B.PRISM_TORCH else B.CAMPFIRE
+		if s == Shape.V_NORTH:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.22, 0.04), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.64, 0.06), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+		elif s == Shape.V_SOUTH:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.22, 0.82), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.64, 0.78), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+		elif s == Shape.V_WEST:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.22, 0.43), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.06, 0.64, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+		elif s == Shape.V_EAST:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.82, 0.22, 0.43), Vector3(0.14, 0.44, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.78, 0.64, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+		else:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.43, 0.0, 0.43), Vector3(0.14, 0.56, 0.14), B.LOG, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.42, 0.55, 0.42), Vector3(0.16, 0.16, 0.16), flame_blk, false, true)
+		return
 	if s == Shape.FULL:
 		if a == B.CAMPFIRE:
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.08, 0.0, 0.08), Vector3(0.84, 0.34, 0.84), a, do_col, true)
@@ -1412,6 +2001,15 @@ func _emit_special_block(verts: PackedVector3Array, norms: PackedVector3Array, u
 		elif s == Shape.DUAL_WE:
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o, Vector3(0.5, 1.0, 1.0), a, do_col)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.5, 0.0, 0.0), Vector3(0.5, 1.0, 1.0), b, do_col)
+		elif s == Shape.SLAB_BOTTOM:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o, Vector3(1.0, 0.5, 1.0), a, do_col)
+		elif s == Shape.STAIRS_N:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o, Vector3(1.0, 0.5, 1.0), a, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.0, 0.5, 0.0), Vector3(1.0, 0.5, 0.5), a, do_col)
+		elif s == Shape.PILLAR:
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.20, 0.0, 0.20), Vector3(0.60, 1.0, 0.60), a, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.10, 0.0, 0.10), Vector3(0.80, 0.14, 0.80), a, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.10, 0.86, 0.10), Vector3(0.80, 0.14, 0.80), a, do_col)
 
 # ==============================================================================
 # PUBLIC VOXEL API (INSTANT EDITS, DROPS, PARTICLES, CHESTS, SAVE/LOAD)
@@ -1446,15 +2044,28 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 
 	var k: String = "%d,%d,%d" % [pos.x, pos.y, pos.z]
 	var new_a: int = un_a(val)
-	if new_a == B.AIR and light_fx_nodes.has(k):
-		var fn: Node3D = light_fx_nodes[k]
-		if is_instance_valid(fn):
-			fn.queue_free()
-		light_fx_nodes.erase(k)
+	if new_a == B.AIR:
+		if light_fx_nodes.has(k):
+			var fn: Node3D = light_fx_nodes[k]
+			if is_instance_valid(fn):
+				fn.queue_free()
+			light_fx_nodes.erase(k)
+		_light_sources.erase(k)
 	elif new_a == B.CAMPFIRE:
 		place_campfire_fx(pos)
 	elif new_a == B.LANTERN_BLK or new_a == B.FURNACE:
-		_place_light_fx(pos, Color("#FFAA44") if new_a == B.FURNACE else Color("#FFE29A"), 8.5, 1.8)
+		_place_light_fx(pos, Color("#FFAA44") if new_a == B.FURNACE else Color("#FFE29A"), 8.5, 1.6, new_a == B.FURNACE)
+	elif new_a == B.TORCH or new_a == B.PRISM_TORCH:
+		_light_sources[k] = {
+			"pos": Vector3(float(pos.x) + 0.5, float(pos.y) + 0.72, float(pos.z) + 0.5),
+			"col": Color("#48F8EC") if new_a == B.PRISM_TORCH else Color("#FFBE58"),
+			"rng": 12.5 if new_a == B.PRISM_TORCH else 10.5,
+			"eng": 2.2 if new_a == B.PRISM_TORCH else 1.9
+		}
+
+	if new_a == B.AIR:
+		break_plant_above(pos, null)
+		_break_supported_torches(pos)
 
 	# Reconstruir inmediatamente este chunk y el chunk vecino afectado si se editó un borde
 	_rebuild_chunk_sync(c)
@@ -1466,6 +2077,43 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 		_rebuild_chunk_sync(Vector2i(c.x, c.y - 1))
 	elif lz == CS - 1:
 		_rebuild_chunk_sync(Vector2i(c.x, c.y + 1))
+
+func break_plant_above(pos: Vector3i, player_ref: Node3D = null) -> void:
+	var c := Vector2i(floori(float(pos.x) / float(CS)), floori(float(pos.z) / float(CS)))
+	if not chunks.has(c):
+		return
+	var ch: Dictionary = chunks[c]
+	var plants_arr: Array = ch.get("plants", [])
+	if plants_arr.is_empty():
+		return
+	var target_y: int = pos.y + 1
+	var kept: Array = []
+	var removed: bool = false
+	for item_raw in plants_arr:
+		var item: Array = item_raw
+		var ppos: Vector3 = item[0]
+		if floori(ppos.x) == pos.x and int(ppos.y) == target_y and floori(ppos.z) == pos.z:
+			removed = true
+			var tile_i: int = int(item[1])
+			var drop_pos: Vector3 = ppos + Vector3(0.0, 0.25, 0.0)
+			var dye_id: int = 0
+			if tile_i == 2 or tile_i == 5:
+				dye_id = 152 # Tinte Rojo
+			elif tile_i == 3 or tile_i == 6:
+				dye_id = 153 # Tinte Amarillo
+			elif tile_i == 4 or tile_i == 7:
+				dye_id = 154 # Tinte Cian Prisma
+			elif randf() < 0.35:
+				dye_id = 152 if randf() < 0.5 else 153
+			if dye_id > 0:
+				spawn_drop(dye_id, 1, drop_pos, player_ref)
+				spawn_block_particles(drop_pos, TexFactory.get_item_color(dye_id), 6)
+			else:
+				spawn_block_particles(drop_pos, Color("#4A8A3C"), 5)
+		else:
+			kept.append(item)
+	if removed:
+		ch["plants"] = kept
 
 func _rebuild_chunk_sync(coord: Vector2i) -> void:
 	if not chunks.has(coord):
@@ -1536,15 +2184,15 @@ func _place_light_fx(cell: Vector3i, col: Color, rng: float, eng: float, with_sm
 	holder.add_child(l)
 	if with_smoke:
 		var p := CPUParticles3D.new()
-		p.amount = 10
-		p.lifetime = 1.1
+		p.amount = 6
+		p.lifetime = 0.55
 		p.direction = Vector3(0.0, 1.0, 0.0)
-		p.spread = 22.0
-		p.gravity = Vector3(0.0, 1.2, 0.0)
-		p.initial_velocity_min = 0.6
-		p.initial_velocity_max = 1.2
+		p.spread = 16.0
+		p.gravity = Vector3(0.0, 0.45, 0.0)
+		p.initial_velocity_min = 0.25
+		p.initial_velocity_max = 0.55
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.11, 0.11, 0.11)
+		bm.size = Vector3(0.055, 0.055, 0.055)
 		var pm := StandardMaterial3D.new()
 		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pm.albedo_color = Color("#FFAA33")
@@ -1618,26 +2266,74 @@ func deserialize_world_edits(d: Dictionary) -> void:
 	if d.has("chests") and d["chests"] is Dictionary:
 		chest_storage = (d["chests"] as Dictionary).duplicate(true)
 
+func _break_supported_torches(removed_cell: Vector3i) -> void:
+	# Si se rompe el bloque que sostiene una antorcha/vela (piso o 4 paredes), la antorcha se rompe y suelta su ítem
+	var checks: Array = [
+		[removed_cell + Vector3i(0, 1, 0), Shape.FULL],
+		[removed_cell + Vector3i(0, 0, 1), Shape.V_NORTH],
+		[removed_cell + Vector3i(0, 0, -1), Shape.V_SOUTH],
+		[removed_cell + Vector3i(1, 0, 0), Shape.V_WEST],
+		[removed_cell + Vector3i(-1, 0, 0), Shape.V_EAST]
+	]
+	for chk_raw in checks:
+		var chk: Array = chk_raw
+		var nc: Vector3i = chk[0]
+		var req_s: int = int(chk[1])
+		var nv: int = get_voxel(nc)
+		var na: int = un_a(nv)
+		if (na == B.TORCH or na == B.PRISM_TORCH) and un_s(nv) == req_s:
+			set_voxel(nc, 0, true)
+			var drop_id: int = 56 if na == B.PRISM_TORCH else 55
+			spawn_drop(drop_id, 1, Vector3(float(nc.x) + 0.5, float(nc.y) + 0.35, float(nc.z) + 0.5), null)
+
 func chop_tree_timber(start_cell: Vector3i, p: PlayerController, _axe_spd: float = 1.0) -> void:
-	var queue: Array[Vector3i] = [start_cell + Vector3i(0, 1, 0)]
-	var visited: Dictionary = {}
+	# Tala completa de árboles orgánicos Hytale (raíces, tronco, ramas laterales y hojas/lianas colgantes sin bloques flotando)
+	var queue: Array[Vector3i] = [
+		start_cell + Vector3i(0, 1, 0),
+		start_cell + Vector3i(1, 0, 0),
+		start_cell + Vector3i(-1, 0, 0),
+		start_cell + Vector3i(0, 0, 1),
+		start_cell + Vector3i(0, 0, -1),
+		start_cell + Vector3i(0, -1, 0)
+	]
+	var visited: Dictionary = { start_cell: true }
+	var felled_logs: Array[Vector3i] = [start_cell]
 	var felled: int = 0
-	while not queue.is_empty() and felled < 14:
+	while not queue.is_empty() and felled < 42:
 		var cur: Vector3i = queue.pop_front()
-		if visited.has(cur):
+		if visited.has(cur) or cur.y <= 1 or cur.y >= CH:
 			continue
 		visited[cur] = true
 		if un_a(get_voxel(cur)) == B.LOG:
 			set_voxel(cur, 0, true)
 			felled += 1
+			felled_logs.append(cur)
 			var bp: Vector3 = Vector3(float(cur.x) + 0.5, float(cur.y) + 0.5, float(cur.z) + 0.5)
-			spawn_block_particles(bp, Color("#7A5232"), 6)
+			spawn_block_particles(bp, Color("#7A5232"), 5)
 			if not GameState.creative_mode and p != null:
 				spawn_drop(B.LOG, 1, bp, p)
-			queue.append(cur + Vector3i(0, 1, 0))
-			queue.append(cur + Vector3i(1, 0, 0))
-			queue.append(cur + Vector3i(-1, 0, 0))
-			queue.append(cur + Vector3i(0, 0, 1))
-			queue.append(cur + Vector3i(0, 0, -1))
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					for dz in range(-1, 2):
+						if dx == 0 and dy == 0 and dz == 0:
+							continue
+						var nxt := Vector3i(cur.x + dx, cur.y + dy, cur.z + dz)
+						if not visited.has(nxt) and abs(nxt.x - start_cell.x) <= 3 and abs(nxt.z - start_cell.z) <= 3:
+							queue.append(nxt)
+	# Limpiar copa redondeada y lianas colgantes conectadas (radio ampliado)
+	var leaf_cleared: Dictionary = {}
+	for lpos: Vector3i in felled_logs:
+		for dy in range(-2, 5):
+			for dx in range(-3, 4):
+				for dz in range(-3, 4):
+					var lc := Vector3i(lpos.x + dx, lpos.y + dy, lpos.z + dz)
+					if leaf_cleared.has(lc) or lc.y <= 1 or lc.y >= CH:
+						continue
+					var la: int = un_a(get_voxel(lc))
+					if la == B.LEAVES or la == B.AUTUMN_LEAVES or la == B.PINE_LEAVES:
+						leaf_cleared[lc] = true
+						set_voxel(lc, 0, true)
+						if not GameState.creative_mode and p != null and randf() < 0.08:
+							spawn_drop(23, 1, Vector3(float(lc.x) + 0.5, float(lc.y) + 0.5, float(lc.z) + 0.5), p)
 	if felled > 0:
 		GameState.play_sfx("timber")

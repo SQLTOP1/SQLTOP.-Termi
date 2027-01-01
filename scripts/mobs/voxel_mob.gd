@@ -14,8 +14,15 @@ var hp: float = 50.0
 var max_hp: float = 50.0
 var move_speed: float = 2.4
 var is_hostile: bool = false
+var is_territorial: bool = false
 var is_ally: bool = false
 var is_villager: bool = false
+var _ore_variant: String = "cu"
+var _quartz_orbit: Node3D = null
+var _cat_gift_cd: float = 105.0
+var _cat_forage_t: float = 0.0
+var _cat_forage_dir: Vector3 = Vector3.ZERO
+var _cat_gift_ready: bool = false
 
 var state: FSM = FSM.IDLE
 var _timer: float = 2.0
@@ -46,6 +53,7 @@ var visual_root: Node3D = null
 var head_node: Node3D = null
 var tail_node: Node3D = null
 var eye_nodes: Array[Node3D] = []
+var ear_nodes: Array[Node3D] = []
 var limbs: Array[Node3D] = []
 var body_mats: Array[StandardMaterial3D] = []
 var base_colors: Array[Color] = []
@@ -73,13 +81,26 @@ func _ready() -> void:
 		max_hp = 280.0; move_speed = 2.85; is_hostile = true
 		add_to_group("hostile_mob")
 		add_to_group("boss_mob")
-	elif mob_type == "ashstalker":
-		cap.radius = 0.36; cap.height = 1.85
-		max_hp = 85.0; move_speed = 3.5; is_hostile = true
+	elif mob_type == "sporeling":
+		cap.radius = 0.38; cap.height = 0.92
+		max_hp = 48.0; move_speed = 3.0; is_hostile = true; is_territorial = true
 		add_to_group("hostile_mob")
-	elif mob_type == "skeleton":
-		cap.radius = 0.34; cap.height = 1.82
-		max_hp = 70.0; move_speed = 3.7; is_hostile = true
+	elif mob_type == "oreback":
+		cap.radius = 0.48; cap.height = 0.86
+		max_hp = 78.0; move_speed = 2.5; is_hostile = true; is_territorial = true
+		_ore_variant = "fe" if randf() < 0.45 else "cu"
+		add_to_group("hostile_mob")
+	elif mob_type == "umbrax":
+		cap.radius = 0.35; cap.height = 2.02
+		max_hp = 88.0; move_speed = 3.9; is_hostile = true
+		add_to_group("hostile_mob")
+	elif mob_type == "quartz_sentinel":
+		cap.radius = 0.42; cap.height = 1.85
+		max_hp = 76.0; move_speed = 3.2; is_hostile = true
+		add_to_group("hostile_mob")
+	elif mob_type == "cinderkin":
+		cap.radius = 0.62; cap.height = 2.35
+		max_hp = 165.0; move_speed = 2.15; is_hostile = true
 		add_to_group("hostile_mob")
 	elif mob_type == "orange_cat":
 		cap.radius = 0.28; cap.height = 0.72
@@ -140,12 +161,13 @@ func _ready() -> void:
 
 	_build_hp_bar(cap.height + 0.45)
 	if mob_type == "orange_cat":
+		_cat_gift_cd = randf_range(90.0, 150.0)
 		_build_name_tag("Tomate", 0.94)
-		_build_alert_lbl(1.20)
+		_build_alert_lbl(1.22)
 
 	var glb_path: String = "res://assets/models/%s.glb" % mob_type
 	if ResourceLoader.exists(glb_path):
-		var packed := load(glb_path) as PackedScene
+		var packed: PackedScene = load(glb_path) as PackedScene
 		if packed != null:
 			visual_root.add_child(packed.instantiate())
 			return
@@ -402,10 +424,12 @@ func _build_articulated_voxel_rig() -> void:
 			head_node = _part_tex(visual_root, Vector3(0.36, 0.30, 0.34), Vector3(0.0, 0.48, 0.38), "cat_head", false, Color.WHITE, warm_emit)
 			_part_tex(head_node, Vector3(0.20, 0.11, 0.11), Vector3(0.0, -0.06, 0.18), "cat_cream", false, Color.WHITE, cream_emit)
 			_part_tex(head_node, Vector3(0.06, 0.045, 0.045), Vector3(0.0, -0.025, 0.235), "cat_pink", false, Color.WHITE, cream_emit)
-			_part_tex(head_node, Vector3(0.095, 0.13, 0.07), Vector3(-0.125, 0.19, 0.0), "cat_orange", false, Color.WHITE, warm_emit)
-			_part_tex(head_node, Vector3(0.055, 0.08, 0.03), Vector3(-0.125, 0.18, 0.028), "cat_pink", false, Color.WHITE, cream_emit)
-			_part_tex(head_node, Vector3(0.095, 0.13, 0.07), Vector3(0.125, 0.19, 0.0), "cat_orange", false, Color.WHITE, warm_emit)
-			_part_tex(head_node, Vector3(0.055, 0.08, 0.03), Vector3(0.125, 0.18, 0.028), "cat_pink", false, Color.WHITE, cream_emit)
+			var ear_l: Node3D = _part_tex(head_node, Vector3(0.095, 0.13, 0.07), Vector3(-0.125, 0.19, 0.0), "cat_orange", false, Color.WHITE, warm_emit)
+			_part_tex(ear_l, Vector3(0.055, 0.08, 0.03), Vector3(0.0, -0.01, 0.028), "cat_pink", false, Color.WHITE, cream_emit)
+			ear_nodes.append(ear_l)
+			var ear_r: Node3D = _part_tex(head_node, Vector3(0.095, 0.13, 0.07), Vector3(0.125, 0.19, 0.0), "cat_orange", false, Color.WHITE, warm_emit)
+			_part_tex(ear_r, Vector3(0.055, 0.08, 0.03), Vector3(0.0, -0.01, 0.028), "cat_pink", false, Color.WHITE, cream_emit)
+			ear_nodes.append(ear_r)
 			_eye(head_node, Vector3(-0.095, 0.035, 0.172), Color("#F6C945"), true, true)
 			_eye(head_node, Vector3(0.095, 0.035, 0.172), Color("#F6C945"), true, true)
 			tail_node = _part_tex(visual_root, Vector3(0.085, 0.40, 0.085), Vector3(0.0, 0.49, -0.33), "cat_orange", false, Color.WHITE, warm_emit)
@@ -417,17 +441,30 @@ func _build_articulated_voxel_rig() -> void:
 					_part_tex(paw_leg, Vector3(0.108, 0.085, 0.118), Vector3(0.0, -0.21, 0.01), "cat_cream", false, Color.WHITE, cream_emit)
 					limbs.append(paw_leg)
 		"villager":
-			_part_tex(visual_root, Vector3(0.52, 0.78, 0.34), Vector3(0.0, 0.98, 0.0), "villager_robe")
-			head_node = _part_tex(visual_root, Vector3(0.40, 0.44, 0.40), Vector3(0.0, 1.58, 0.0), "villager_skin")
-			_part_tex(head_node, Vector3(0.10, 0.14, 0.12), Vector3(0.0, -0.04, 0.23), "villager_skin")
-			_part_tex(head_node, Vector3(0.62, 0.08, 0.62), Vector3(0.0, 0.24, 0.0), "villager_hat")
-			_part_tex(head_node, Vector3(0.42, 0.14, 0.42), Vector3(0.0, 0.32, 0.0), "villager_hat")
-			_eye(head_node, Vector3(-0.10, 0.04, 0.21), Color("#1E4E3D"))
-			_eye(head_node, Vector3(0.10, 0.04, 0.21), Color("#1E4E3D"))
-			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.60, 0.22), Vector3(-0.14, 0.30, 0.0), "villager_robe", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.60, 0.22), Vector3(0.14, 0.30, 0.0), "villager_robe", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.16, 0.56, 0.18), Vector3(-0.34, 1.02, 0.08), "villager_robe", true))
-			limbs.append(_part_tex(visual_root, Vector3(0.16, 0.56, 0.18), Vector3(0.34, 1.02, 0.08), "villager_robe", true))
+			# Aldeano Mercader/Aventurero RPG estilo Hytale: túnica con cinturón, hebilla dorada, mochila/capa y sombrero con pluma
+			_part_tex(visual_root, Vector3(0.50, 0.72, 0.32), Vector3(0.0, 0.96, 0.0), "villager_robe")
+			_part_tex(visual_root, Vector3(0.53, 0.11, 0.35), Vector3(0.0, 0.72, 0.0), "deer_dark") # Cinturón de cuero
+			_part_tex(visual_root, Vector3(0.13, 0.11, 0.06), Vector3(0.0, 0.72, 0.17), "cat_orange", false, Color("#FFD454")) # Hebilla dorada
+			_part_tex(visual_root, Vector3(0.46, 0.18, 0.36), Vector3(0.0, 1.24, 0.0), "villager_hat", false, Color("#4D8C7A")) # Cuello/capa corta
+			_part_tex(visual_root, Vector3(0.38, 0.44, 0.20), Vector3(0.0, 1.00, -0.24), "deer_fur") # Mochila de viaje
+			_part_tex(visual_root, Vector3(0.40, 0.14, 0.16), Vector3(0.0, 1.24, -0.24), "sheep_wool", false, Color("#E6C68C")) # Petate enrollado
+			head_node = _part_tex(visual_root, Vector3(0.38, 0.40, 0.38), Vector3(0.0, 1.54, 0.0), "villager_skin")
+			_part_tex(head_node, Vector3(0.09, 0.11, 0.10), Vector3(0.0, -0.04, 0.21), "villager_skin")
+			_part_tex(head_node, Vector3(0.64, 0.07, 0.64), Vector3(0.0, 0.22, 0.0), "villager_hat") # Ala del sombrero
+			_part_tex(head_node, Vector3(0.42, 0.17, 0.42), Vector3(0.0, 0.32, 0.0), "villager_hat") # Copa
+			_part_tex(head_node, Vector3(0.44, 0.06, 0.44), Vector3(0.0, 0.26, 0.0), "chicken_comb", false, Color("#D6483E")) # Cinta roja
+			var plume: Node3D = _part_tex(head_node, Vector3(0.06, 0.22, 0.08), Vector3(0.22, 0.38, -0.04), "cat_orange", false, Color("#FFE26A"))
+			plume.rotation_degrees = Vector3(-12.0, 0.0, -24.0)
+			_eye(head_node, Vector3(-0.095, 0.04, 0.195), Color("#1E4E3D"))
+			_eye(head_node, Vector3(0.095, 0.04, 0.195), Color("#1E4E3D"))
+			for vlx: float in [-0.14, 0.14]:
+				var vleg: Node3D = _part_tex(visual_root, Vector3(0.18, 0.58, 0.20), Vector3(vlx, 0.29, 0.0), "villager_robe", true)
+				_part_tex(vleg, Vector3(0.20, 0.16, 0.24), Vector3(0.0, -0.52, 0.02), "deer_dark") # Botas de viaje
+				limbs.append(vleg)
+			for vax: float in [-0.34, 0.34]:
+				var varm: Node3D = _part_tex(visual_root, Vector3(0.15, 0.54, 0.17), Vector3(vax, 1.02, 0.02), "villager_robe", true)
+				_part_tex(varm, Vector3(0.14, 0.13, 0.14), Vector3(0.0, -0.50, 0.0), "villager_skin") # Manos
+				limbs.append(varm)
 		"prism_guardian":
 			# Guardián de Prisma: gólem cristalino blindado con núcleo luminoso
 			var dark_emit := Color(0.08, 0.12, 0.22)
@@ -461,27 +498,63 @@ func _build_articulated_voxel_rig() -> void:
 			limbs.append(_part_tex(visual_root, Vector3(0.36, 1.20, 0.38), Vector3(0.36, 0.60, 0.0), "boss_bark", true, Color.WHITE, boss_emit))
 			limbs.append(_part_tex(visual_root, Vector3(0.34, 1.35, 0.34), Vector3(-0.82, 1.72, 0.0), "boss_bark", true, Color.WHITE, boss_emit))
 			limbs.append(_part_tex(visual_root, Vector3(0.34, 1.35, 0.34), Vector3(0.82, 1.72, 0.0), "boss_bark", true, Color.WHITE, boss_emit))
-		"skeleton":
-			# Esqueleto 100% visible de noche con emisión lunar y ojos rojos brillantes
-			var bone_emit := Color(0.24, 0.25, 0.26)
-			_part_tex(visual_root, Vector3(0.46, 0.68, 0.28), Vector3(0.0, 1.06, 0.0), "skeleton_bone", false, Color.WHITE, bone_emit)
-			head_node = _part_tex(visual_root, Vector3(0.42, 0.42, 0.42), Vector3(0.0, 1.62, 0.04), "skeleton_face", false, Color.WHITE, bone_emit)
-			_eye(head_node, Vector3(-0.11, 0.04, 0.22), Color("#FF4A38"), true)
-			_eye(head_node, Vector3(0.11, 0.04, 0.22), Color("#FF4A38"), true)
-			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.72, 0.14), Vector3(-0.15, 0.36, 0.0), "skeleton_bone", true, Color.WHITE, bone_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.72, 0.14), Vector3(0.15, 0.36, 0.0), "skeleton_bone", true, Color.WHITE, bone_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.13, 0.70, 0.13), Vector3(-0.34, 1.04, 0.06), "skeleton_bone", true, Color.WHITE, bone_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.13, 0.70, 0.13), Vector3(0.34, 1.04, 0.06), "skeleton_bone", true, Color.WHITE, bone_emit))
-		_: # ashstalker (Zombi Sombra 100% visible de noche)
-			var ash_emit := Color(0.16, 0.22, 0.28)
-			_part_tex(visual_root, Vector3(0.56, 0.72, 0.36), Vector3(0.0, 1.08, 0.0), "ash_armor", false, Color.WHITE, ash_emit)
-			head_node = _part_tex(visual_root, Vector3(0.44, 0.44, 0.44), Vector3(0.0, 1.66, 0.04), "ash_face", false, Color.WHITE, ash_emit)
-			_eye(head_node, Vector3(-0.11, 0.04, 0.23), Color("#FFC233"), true)
-			_eye(head_node, Vector3(0.11, 0.04, 0.23), Color("#FFC233"), true)
-			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.74, 0.22), Vector3(-0.16, 0.37, 0.0), "ash_armor", true, Color.WHITE, ash_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.20, 0.74, 0.22), Vector3(0.16, 0.37, 0.0), "ash_armor", true, Color.WHITE, ash_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(-0.38, 1.06, 0.06), "ash_armor", true, Color.WHITE, ash_emit))
-			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(0.38, 1.06, 0.06), "ash_armor", true, Color.WHITE, ash_emit))
+		"sporeling":
+			# 1) Esporín (Sporeling): hongo-slime saltarín de pradera/bosque
+			var sp_emit := Color(0.08, 0.18, 0.16)
+			_part_tex(visual_root, Vector3(0.56, 0.44, 0.56), Vector3(0.0, 0.24, 0.0), "sporeling_body", false, Color.WHITE, sp_emit)
+			head_node = _part_tex(visual_root, Vector3(0.84, 0.34, 0.84), Vector3(0.0, 0.62, 0.0), "sporeling_cap", false, Color.WHITE, Color(0.18, 0.08, 0.20))
+			_part_tex(head_node, Vector3(0.54, 0.16, 0.54), Vector3(0.0, 0.22, 0.0), "sporeling_cap", false, Color.WHITE, Color(0.22, 0.10, 0.24))
+			_eye(visual_root, Vector3(-0.14, 0.30, 0.29), Color("#262238"))
+			_eye(visual_root, Vector3(0.14, 0.30, 0.29), Color("#262238"))
+		"oreback":
+			# 2) Escarabajo de Mena (Oreback): caparazón mineral de cobre o hierro
+			var shell_tex: String = "oreback_shell_fe" if _ore_variant == "fe" else "oreback_shell_cu"
+			_part_tex(visual_root, Vector3(0.76, 0.42, 0.96), Vector3(0.0, 0.38, 0.0), shell_tex)
+			_part_tex(visual_root, Vector3(0.58, 0.22, 0.72), Vector3(0.0, 0.66, -0.04), shell_tex)
+			head_node = _part_tex(visual_root, Vector3(0.42, 0.30, 0.32), Vector3(0.0, 0.30, 0.58), "deer_dark")
+			_part_tex(head_node, Vector3(0.08, 0.10, 0.24), Vector3(-0.16, -0.04, 0.22), shell_tex)
+			_part_tex(head_node, Vector3(0.08, 0.10, 0.24), Vector3(0.16, -0.04, 0.22), shell_tex)
+			_eye(head_node, Vector3(-0.12, 0.04, 0.17), Color("#FFB833"), true)
+			_eye(head_node, Vector3(0.12, 0.04, 0.17), Color("#FFB833"), true)
+			for ox: float in [-0.40, 0.40]:
+				for oz: float in [0.28, -0.28]:
+					limbs.append(_part_tex(visual_root, Vector3(0.14, 0.24, 0.14), Vector3(ox, 0.12, oz), "deer_dark", true))
+		"quartz_sentinel":
+			# 4) Centinela de Cuarzo: núcleo flotante con cristales orbitando
+			var q_emit := Color(0.28, 0.85, 0.96)
+			head_node = _part_tex(visual_root, Vector3(0.44, 0.68, 0.44), Vector3(0.0, 1.35, 0.0), "quartz_crystal", false, Color.WHITE, q_emit)
+			_eye(head_node, Vector3(0.0, 0.04, 0.24), Color("#FF66F4"), true)
+			_quartz_orbit = Node3D.new()
+			_quartz_orbit.position = Vector3(0.0, 1.32, 0.0)
+			visual_root.add_child(_quartz_orbit)
+			for qi in range(4):
+				var qa: float = float(qi) * PI * 0.5
+				var shard: Node3D = _part_tex(_quartz_orbit, Vector3(0.16, 0.46, 0.16), Vector3(cos(qa) * 0.56, 0.0, sin(qa) * 0.56), "quartz_crystal", false, Color("#D8F8FF"), Color(0.46, 0.26, 0.96))
+				shard.rotation_degrees = Vector3(14.0, 0.0, 18.0)
+		"cinderkin":
+			# 5) Gólem de Escoria (Cinderkin): tanque lento de roca volcánica con magma vivo
+			var mag_emit := Color(0.55, 0.18, 0.04)
+			_part_tex(visual_root, Vector3(1.12, 1.10, 0.78), Vector3(0.0, 1.38, 0.0), "cinderkin_rock", false, Color.WHITE, mag_emit)
+			_part_tex(visual_root, Vector3(0.44, 0.44, 0.84), Vector3(0.0, 1.42, 0.0), "cinderkin_rock", false, Color("#FF7C24"), Color(0.95, 0.35, 0.06))
+			head_node = _part_tex(visual_root, Vector3(0.60, 0.54, 0.58), Vector3(0.0, 2.18, 0.08), "cinderkin_rock", false, Color.WHITE, mag_emit)
+			_eye(head_node, Vector3(-0.15, 0.04, 0.30), Color("#FFE24A"), true)
+			_eye(head_node, Vector3(0.15, 0.04, 0.30), Color("#FFE24A"), true)
+			limbs.append(_part_tex(visual_root, Vector3(0.32, 0.88, 0.34), Vector3(-0.32, 0.44, 0.0), "cinderkin_rock", true, Color.WHITE, mag_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.32, 0.88, 0.34), Vector3(0.32, 0.44, 0.0), "cinderkin_rock", true, Color.WHITE, mag_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.32, 1.08, 0.34), Vector3(-0.74, 1.36, 0.0), "cinderkin_rock", true, Color.WHITE, mag_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.32, 1.08, 0.34), Vector3(0.74, 1.36, 0.0), "cinderkin_rock", true, Color.WHITE, mag_emit))
+		_: # umbrax (3 - Acechador de Obsidiana: figura oscura estilizada con grietas violeta y ojos ámbar)
+			var umb_emit := Color(0.28, 0.12, 0.55)
+			_part_tex(visual_root, Vector3(0.46, 0.82, 0.30), Vector3(0.0, 1.20, 0.0), "umbrax_body", false, Color.WHITE, umb_emit)
+			head_node = _part_tex(visual_root, Vector3(0.38, 0.42, 0.38), Vector3(0.0, 1.80, 0.05), "umbrax_body", false, Color.WHITE, umb_emit)
+			_part_tex(head_node, Vector3(0.10, 0.24, 0.10), Vector3(-0.14, 0.26, -0.04), "umbrax_body", false, Color("#9A4CFF"), Color(0.55, 0.22, 0.96))
+			_part_tex(head_node, Vector3(0.10, 0.24, 0.10), Vector3(0.14, 0.26, -0.04), "umbrax_body", false, Color("#9A4CFF"), Color(0.55, 0.22, 0.96))
+			_eye(head_node, Vector3(-0.10, 0.04, 0.20), Color("#FFAE24"), true)
+			_eye(head_node, Vector3(0.10, 0.04, 0.20), Color("#FFAE24"), true)
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.86, 0.16), Vector3(-0.14, 0.43, 0.0), "umbrax_body", true, Color.WHITE, umb_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.14, 0.86, 0.16), Vector3(0.14, 0.43, 0.0), "umbrax_body", true, Color.WHITE, umb_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.12, 0.88, 0.14), Vector3(-0.32, 1.18, 0.08), "umbrax_body", true, Color.WHITE, umb_emit))
+			limbs.append(_part_tex(visual_root, Vector3(0.12, 0.88, 0.14), Vector3(0.32, 1.18, 0.08), "umbrax_body", true, Color.WHITE, umb_emit))
 
 func _spawn_damage_number(amt: float) -> void:
 	var parent_n: Node = get_parent()
@@ -515,8 +588,8 @@ func _fire_boss_orb(dir_v: Vector3, spd_v: float, dmg_v: float) -> void:
 	proj.setup("boss_orb", global_position + Vector3(0.0, 2.15, 0.0), dir_v, spd_v, dmg_v, world_ref, false)
 
 func take_damage(amt: float, push_dir: Vector3) -> void:
-	if state == FSM.DEAD or decorative_mode:
-		return
+	if state == FSM.DEAD or decorative_mode or mob_type == "orange_cat":
+		return # Tomate es 100% inmortal
 	hp = maxf(0.0, hp - amt)
 	_hurt_t = 0.12
 	_aggro_t = 14.0
@@ -577,12 +650,25 @@ func _spawn_death_drops() -> void:
 	elif mob_type == "deer" or mob_type == "fox":
 		world_ref.spawn_drop(23, 2, pos, player_ref)
 		world_ref.spawn_drop(28, 1, pos + Vector3(-0.3, 0.0, 0.2), player_ref)
-	elif mob_type == "skeleton":
-		world_ref.spawn_drop(127, 3, pos, player_ref) # Flechas
-		world_ref.spawn_drop(30, 1, pos + Vector3(0.25, 0.0, 0.0), player_ref) # Carbón
-	elif mob_type == "ashstalker":
-		world_ref.spawn_drop(VoxelWorld.B.PRISM, 2, pos, player_ref)
+	elif mob_type == "sporeling":
+		var dye_r: int = [152, 153, 154][randi() % 3]
+		world_ref.spawn_drop(dye_r, randi_range(1, 2), pos, player_ref)
+		world_ref.spawn_block_particles(pos, TexFactory.get_item_color(dye_r), 12)
+	elif mob_type == "oreback":
+		var ore_id: int = 31 if _ore_variant == "fe" else 32
+		world_ref.spawn_drop(ore_id, randi_range(2, 4), pos, player_ref)
+	elif mob_type == "umbrax":
+		var p_mult: int = 2 if (sky_ref != null and sky_ref.is_night() and GameState.is_resonance_night()) else 1
+		world_ref.spawn_drop(VoxelWorld.B.PRISM, 1 * p_mult, pos, player_ref)
 		world_ref.spawn_drop(30, 2, pos + Vector3(0.25, 0.0, 0.0), player_ref)
+	elif mob_type == "quartz_sentinel":
+		var q_mult: int = 2 if (sky_ref != null and sky_ref.is_night() and GameState.is_resonance_night()) else 1
+		world_ref.spawn_drop(VoxelWorld.B.PRISM, 2 * q_mult, pos, player_ref)
+		world_ref.spawn_block_particles(pos, Color("#72E4F8"), 14)
+	elif mob_type == "cinderkin":
+		world_ref.spawn_drop(41, 1, pos, player_ref) # Lingote Hierro
+		world_ref.spawn_drop(37, 2, pos + Vector3(0.3, 0.0, 0.0), player_ref) # Azufre
+		world_ref.spawn_drop(30, 3, pos + Vector3(-0.3, 0.0, 0.0), player_ref) # Carbón
 	elif is_tvelkron():
 		world_ref.spawn_drop(147, 1, pos, player_ref)
 		world_ref.spawn_drop(56, 2, pos + Vector3(0.35, 0.0, 0.2), player_ref)
@@ -599,8 +685,10 @@ func _spawn_death_drops() -> void:
 		if player_ref != null and is_instance_valid(player_ref):
 			player_ref.add_xp(120)
 			player_ref.emit_signal("notify_corner", "¡Guardián de Prisma derrotado! Recoge Núcleos de Prisma (+120 XP)")
-	if (mob_type == "skeleton" or mob_type == "ashstalker") and player_ref != null and is_instance_valid(player_ref):
-		player_ref.add_xp(22)
+	if is_hostile:
+		GameState.record_bestiary_kill(mob_type)
+	if mob_type in ["sporeling", "oreback", "umbrax", "quartz_sentinel", "cinderkin"] and player_ref != null and is_instance_valid(player_ref):
+		player_ref.add_xp(36 if mob_type == "cinderkin" else (24 if mob_type in ["umbrax", "quartz_sentinel"] else 16))
 
 func _has_line_of_sight_to_player() -> bool:
 	if player_ref == null or not is_instance_valid(player_ref):
@@ -688,11 +776,42 @@ func _physics_process(delta: float) -> void:
 			hp_bar_root.visible = (dist < 20.0)
 
 		if mob_type == "orange_cat":
+			# Tomate: 100% inmortal, NO habla (cero mensajes de texto), solo "!" visual y recolector humilde cada 90-150s
+			if not is_sitting:
+				_cat_gift_cd -= delta
+				if _cat_gift_cd <= 0.0 and _cat_forage_t <= 0.0 and not _cat_gift_ready:
+					_cat_forage_t = 5.0
+					var fa: float = randf_range(0.0, TAU)
+					_cat_forage_dir = Vector3(cos(fa), 0.0, sin(fa))
+					_cat_gift_ready = true
+
 			if is_sitting:
 				state = FSM.IDLE
 				var look_c: float = atan2(flat_to_p.x, flat_to_p.z)
 				visual_root.rotation.y = lerp_angle(visual_root.rotation.y, look_c, minf(1.0, delta * 5.0))
+			elif _cat_forage_t > 0.0:
+				_cat_forage_t -= delta
+				state = FSM.PATROL
+				wish_dir = _cat_forage_dir
+				spd = move_speed * 0.92
 			else:
+				if _cat_gift_ready and dist <= 3.6:
+					_cat_gift_ready = false
+					_cat_gift_cd = randf_range(90.0, 150.0)
+					GameState.play_sfx("meow")
+					if world_ref != null:
+						var gpos: Vector3 = global_position + Vector3(0.0, 0.55, 0.0)
+						var roll_g: int = randi() % 4
+						if roll_g == 0:
+							world_ref.spawn_drop(4, randi_range(2, 5), gpos, player_ref) # 2-5 Madera
+						elif roll_g == 1:
+							var ore_g: int = [32, 31, 34][randi() % 3]
+							world_ref.spawn_drop(ore_g, randi_range(3, 6), gpos, player_ref) # 3-6 Cobre/Hierro/Oro
+						elif roll_g == 2:
+							world_ref.spawn_drop(146, randi_range(1, 3), gpos, player_ref) # 1-3 Comida/Pan
+						else:
+							world_ref.spawn_drop(30, randi_range(2, 4), gpos, player_ref) # 2-4 Carbón
+						world_ref.spawn_block_particles(gpos, Color("#FFE26A"), 10)
 				if dist > 3.2 and dist < 34.0:
 					state = FSM.CHASE
 					wish_dir = flat_to_p / dist
@@ -702,7 +821,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					state = FSM.IDLE
 
-			# Tomate útil: recoge drops cercanos directo al inventario del jugador
+			# Tomate recoge drops cercanos directo al inventario del jugador (sin mensajes)
 			if _cat_pickup_t <= 0.0:
 				_cat_pickup_t = 0.28
 				for d_node in get_tree().get_nodes_in_group("item_drop"):
@@ -713,43 +832,32 @@ func _physics_process(delta: float) -> void:
 							GameState.play_sfx("pop")
 							idrop.queue_free()
 
-			# Alerta de enemigos nocturnos cercanos
+			# Alerta visual ÚNICAMENTE con ícono "!" sobre la cabeza si hay un enemigo cerca (CERO texto)
 			if _cat_alert_cd <= 0.0:
 				for h_node in get_tree().get_nodes_in_group("hostile_mob"):
 					if h_node is VoxelMob:
 						var hm := h_node as VoxelMob
 						if hm.state != FSM.DEAD and hm.global_position.distance_to(player_ref.global_position) < 16.0:
-							_cat_alert_cd = 12.0
-							GameState.play_sfx("meow")
-							show_cat_alert("!", Color("#FF5252"), 3.4)
-							player_ref.emit_signal("notify_corner", "¡Miau! Tomate detectó un enemigo cerca")
+							_cat_alert_cd = 8.0
+							show_cat_alert("!", Color("#FFD238") if hm.is_territorial else Color("#FF4646"), 3.5)
 							break
-
-			# Alerta discreta de minerales raros (Oro, Titanio, Prisma) cerca
-			if _cat_ore_cd <= 0.0 and world_ref != null:
-				_cat_ore_cd = 6.5
-				var cx0: int = floori(global_position.x)
-				var cy0: int = floori(global_position.y)
-				var cz0: int = floori(global_position.z)
-				var found_rare: int = 0
-				for oy in range(-4, 4, 2):
-					for ox in range(-6, 7, 3):
-						for oz in range(-6, 7, 3):
-							var blk: int = VoxelWorld.un_a(world_ref.get_voxel(Vector3i(cx0 + ox, cy0 + oy, cz0 + oz)))
-							if blk == VoxelWorld.B.PRISM or blk == VoxelWorld.B.ORE_TI or blk == VoxelWorld.B.ORE_AU:
-								found_rare = blk
-								break
-						if found_rare != 0:
-							break
-					if found_rare != 0:
-						break
-				if found_rare != 0:
-					_cat_ore_cd = 18.0
-					GameState.play_sfx("meow")
-					show_cat_alert("♦", Color("#46FFF4") if found_rare != VoxelWorld.B.ORE_AU else Color("#F6C945"), 3.6)
-					player_ref.emit_signal("notify_corner", "¡Tomate olfateó un mineral raro cerca!")
 		elif is_villager:
-			if dist < 4.5:
+			if dist < 2.2:
+				# Mantener distancia mínima de 2+ bloques respecto a la cámara del jugador
+				state = FSM.PATROL
+				wish_dir = -flat_to_p.normalized() if flat_to_p.length() > 0.05 else Vector3(1.0, 0.0, 0.0)
+				spd = move_speed * 0.78
+			elif is_night:
+				# De noche los aldeanos permanecen refugiados cerca/dentro de sus casas
+				if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 4.5:
+					state = FSM.PATROL
+					var home_v: Vector3 = herd_anchor - global_position
+					home_v.y = 0.0
+					wish_dir = home_v.normalized()
+					spd = move_speed * 0.85
+				else:
+					state = FSM.IDLE
+			elif dist < 4.5:
 				state = FSM.IDLE
 				var look_yaw: float = atan2(flat_to_p.x, flat_to_p.z)
 				visual_root.rotation.y = lerp_angle(visual_root.rotation.y, look_yaw, minf(1.0, delta * 5.0))
@@ -758,16 +866,17 @@ func _physics_process(delta: float) -> void:
 				if state == FSM.PATROL:
 					wish_dir = Vector3(sin(_wander_angle), 0.0, cos(_wander_angle))
 					spd = move_speed * 0.72
-					if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 14.0:
+					if herd_anchor != Vector3.ZERO and global_position.distance_to(herd_anchor) > 13.0:
 						var back_v: Vector3 = herd_anchor - global_position
 						back_v.y = 0.0
 						wish_dir = back_v.normalized()
 		elif is_hostile and not GameState.creative_mode:
-			var feared_by_light: bool = (mob_type == "ashstalker" and light_r > 1.0 and dist < light_r * 0.75)
+			var feared_by_light: bool = (mob_type == "umbrax" and light_r > 1.0 and dist < light_r * 0.55 and _aggro_t <= 0.0)
 			var is_pg: bool = (mob_type == "prism_guardian")
 			var is_tv: bool = is_tvelkron()
-			var atk_r: float = 4.2 if is_pg else (3.4 if is_tv else 2.2)
-			var active_aggro: bool = is_night or is_tv or is_pg or _aggro_t > 0.0
+			var is_qs: bool = (mob_type == "quartz_sentinel")
+			var atk_r: float = 4.2 if is_pg else (3.4 if is_tv else (3.0 if mob_type == "cinderkin" else 2.3))
+			var active_aggro: bool = (_aggro_t > 0.0) if is_territorial else (is_night or is_tv or is_pg or mob_type == "cinderkin" or _aggro_t > 0.0)
 			if _telegraph_t > 0.0:
 				_telegraph_t -= delta
 				state = FSM.ATTACK
@@ -802,14 +911,26 @@ func _physics_process(delta: float) -> void:
 						_telegraph_t = 0.42 if (is_tv and boss_phase >= 2) else 0.55
 						GameState.play_sfx("mine_ore")
 					else:
-						_atk_cd = 1.35
+						_atk_cd = 1.65 if mob_type == "cinderkin" else (1.15 if mob_type == "umbrax" else 1.35)
 						_atk_anim = 0.35
-						var dmg: float = 9.0 if mob_type == "skeleton" else 11.0
+						if mob_type == "umbrax":
+							velocity.x += (flat_to_p.x / dist) * 6.5
+							velocity.z += (flat_to_p.z / dist) * 6.5
+						var dmg: float = 18.0 if mob_type == "cinderkin" else (13.0 if mob_type == "umbrax" else 9.0)
 						player_ref.take_player_damage(dmg, flat_to_p / dist)
 			elif dist < 30.0 and active_aggro:
 				state = FSM.CHASE
 				wish_dir = flat_to_p / dist
 				spd = move_speed
+				# Centinela de Cuarzo dispara agujas de luz
+				if is_qs and dist > 4.2 and dist < 20.0 and _proj_cd <= 0.0 and _has_line_of_sight_to_player():
+					_proj_cd = 2.6
+					var aim_q: Vector3 = (player_ref.global_position + Vector3(0.0, 1.0, 0.0)) - (global_position + Vector3(0.0, 1.35, 0.0))
+					_fire_boss_orb(aim_q.normalized(), 15.5, 10.0)
+					GameState.play_sfx("magic")
+				# Esporín salta rítmicamente al perseguir
+				if mob_type == "sporeling" and is_on_floor() and _atk_cd <= 0.2:
+					velocity.y = 6.2
 				# Ataque a distancia de Tvelkron: 1 proyectil lento en Fase 1, ráfaga de 2 en Fase 2
 				if is_tv and dist > 5.5 and dist < 24.0 and _proj_cd <= 0.0 and _has_line_of_sight_to_player():
 					var aim_p: Vector3 = (player_ref.global_position + Vector3(0.0, 1.0, 0.0)) - (global_position + Vector3(0.0, 2.15, 0.0))
@@ -888,7 +1009,8 @@ func _physics_process(delta: float) -> void:
 	visual_root.position.y = lerpf(visual_root.position.y, target_bob_y + sit_drop, minf(1.0, delta * 14.0))
 	visual_root.rotation.z = lerpf(visual_root.rotation.z, target_roll, minf(1.0, delta * 10.0))
 
-	var swing_amp: float = 0.62 if is_moving else 0.0
+	var spd_ratio: float = clampf(hspd / maxf(move_speed, 1.0), 0.20, 1.35) if is_moving else 0.0
+	var swing_amp: float = 0.68 * spd_ratio
 	var target_swing: float = sin(_walk_phase) * swing_amp
 	for i in range(limbs.size()):
 		var sign_f: float = 1.0 if (i % 2 == 0) else -1.0
@@ -898,7 +1020,7 @@ func _physics_process(delta: float) -> void:
 			sign_f = -1.0
 		var atk_boost: float = -1.65 if (_telegraph_t > 0.0 and i >= 2) else (-sin(_atk_anim * PI * 2.8) * 1.1 if (_atk_anim > 0.0 and i >= 2) else 0.0)
 		if (mob_type == "bird" or mob_type == "chicken") and i < 2:
-			var wing_flap: float = absf(sin(_walk_phase * 1.6)) * 0.48 if is_moving else sin(_breath_t) * 0.06
+			var wing_flap: float = absf(sin(_walk_phase * 1.6)) * 0.52 * spd_ratio if is_moving else sin(_breath_t) * 0.06
 			limbs[i].rotation.z = lerpf(limbs[i].rotation.z, wing_flap * (1.0 if i == 0 else -1.0), minf(1.0, delta * 12.0))
 		else:
 			limbs[i].rotation.x = lerpf(limbs[i].rotation.x, target_swing * sign_f + atk_boost, minf(1.0, delta * 14.0))
@@ -915,22 +1037,47 @@ func _physics_process(delta: float) -> void:
 			name_tag_lbl.modulate.a = alpha
 			name_tag_lbl.position.y = 0.94 + sin(_breath_t * 0.9) * 0.02
 
+	if _quartz_orbit != null:
+		_quartz_orbit.rotation.y += delta * 2.4
+		_quartz_orbit.position.y = 1.32 + sin(_breath_t * 1.4) * 0.14
+
 	if tail_node != null:
-		var tail_phase: float = _walk_phase * 1.35 + _breath_t * 1.1 + float(get_instance_id() % 10)
+		var tail_phase: float = _walk_phase * 1.45 + _breath_t * 1.35 + float(get_instance_id() % 10)
 		if mob_type == "orange_cat":
-			tail_node.rotation.z = sin(tail_phase) * 0.28
-			tail_node.rotation.x = -0.32 + cos(tail_phase * 0.7) * 0.10
+			var wag_amp: float = 0.36 if is_moving else 0.24
+			tail_node.rotation.z = sin(tail_phase) * wag_amp
+			tail_node.rotation.x = -0.34 + cos(tail_phase * 0.75) * 0.12
 		else:
 			tail_node.rotation.y = sin(tail_phase) * 0.34
+
+	if not ear_nodes.is_empty():
+		var ear_t: float = _breath_t * 2.1 + float(get_instance_id() % 7)
+		for ei in range(ear_nodes.size()):
+			var twitch: float = sin(ear_t + float(ei) * 1.7)
+			var perk: float = 0.16 if (twitch > 0.82) else 0.0
+			var side_s: float = -1.0 if ei == 0 else 1.0
+			ear_nodes[ei].rotation.z = lerpf(ear_nodes[ei].rotation.z, side_s * (0.06 + perk), minf(1.0, delta * 14.0))
+			ear_nodes[ei].rotation.x = lerpf(ear_nodes[ei].rotation.x, -perk * 0.7, minf(1.0, delta * 14.0))
 
 	if head_node != null:
 		var walk_bob_p: float = sin(_walk_phase * 2.0) * 0.07 if is_moving else 0.0
 		var graze_pitch: float = 0.26 if (state == FSM.IDLE and not is_hostile and not is_villager and mob_type != "orange_cat") else 0.0
-		head_node.rotation.x = lerpf(head_node.rotation.x, graze_pitch + walk_bob_p, minf(1.0, delta * 6.0))
+		var target_hx: float = graze_pitch + walk_bob_p
 		var target_hy: float = sin(_breath_t * 0.65) * 0.26 if state == FSM.IDLE else 0.0
 		var target_hz: float = sin(_breath_t * 0.45) * 0.09 if (state == FSM.IDLE and mob_type == "orange_cat") else 0.0
-		head_node.rotation.y = lerpf(head_node.rotation.y, target_hy, minf(1.0, delta * 5.0))
-		head_node.rotation.z = lerpf(head_node.rotation.z, target_hz, minf(1.0, delta * 5.0))
+		# Seguimiento suave de cabeza mirando al jugador cercano (< 7.5 bloques)
+		if not decorative_mode and player_ref != null and is_instance_valid(player_ref) and mob_type != "quartz_sentinel":
+			var to_head: Vector3 = (player_ref.global_position + Vector3(0.0, 1.45, 0.0)) - (global_position + Vector3(0.0, 1.1, 0.0))
+			var h_dist: float = Vector2(to_head.x, to_head.z).length()
+			if h_dist > 0.4 and h_dist < 7.5:
+				var world_yaw: float = atan2(to_head.x, to_head.z)
+				var rel_yaw: float = wrapf(world_yaw - visual_root.rotation.y, -PI, PI)
+				if absf(rel_yaw) < 1.35:
+					target_hy = clampf(rel_yaw, -0.82, 0.82)
+					target_hx = clampf(-atan2(to_head.y, h_dist), -0.42, 0.42) + walk_bob_p * 0.4
+		head_node.rotation.x = lerpf(head_node.rotation.x, target_hx, minf(1.0, delta * 7.0))
+		head_node.rotation.y = lerpf(head_node.rotation.y, target_hy, minf(1.0, delta * 7.0))
+		head_node.rotation.z = lerpf(head_node.rotation.z, target_hz, minf(1.0, delta * 6.0))
 
 func _tick_wander() -> void:
 	if _timer <= 0.0:

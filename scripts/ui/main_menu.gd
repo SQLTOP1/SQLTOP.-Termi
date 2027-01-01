@@ -221,7 +221,7 @@ func _build_menu_ui() -> void:
 	)
 	menu_col.add_child(btn_guide)
 
-	# Insignia compacta SQLTOP + v2.6.2 en la esquina inferior derecha
+	# Insignia compacta SQLTOP + v2.8 en la esquina inferior derecha
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	badge.offset_left = -228; badge.offset_right = -24
@@ -250,7 +250,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.6.2"
+	b_lbl.text = "SQLTOP · v2.8"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	bh.add_child(b_lbl)
@@ -293,9 +293,10 @@ func _make_small_btn(txt: String, bg: Color, min_sz: Vector2, font_sz: int = 14)
 
 func _build_play_modal(root: Control) -> void:
 	_play_panel = PanelContainer.new()
-	_play_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_play_panel.offset_left = -320; _play_panel.offset_right = 320
-	_play_panel.offset_top = -255; _play_panel.offset_bottom = 255
+	_play_panel.anchor_left = 0.5; _play_panel.anchor_right = 0.5
+	_play_panel.anchor_top = 0.22; _play_panel.anchor_bottom = 0.96
+	_play_panel.offset_left = -330; _play_panel.offset_right = 330
+	_play_panel.offset_top = 0; _play_panel.offset_bottom = 0
 	_play_panel.visible = false
 	_style_modal(_play_panel, Color("#46E2A2"))
 	root.add_child(_play_panel)
@@ -404,7 +405,7 @@ func _build_play_modal(root: Control) -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 210)
+	scroll.custom_minimum_size = Vector2(0, 145)
 	v.add_child(scroll)
 
 	_worlds_list_vb = VBoxContainer.new()

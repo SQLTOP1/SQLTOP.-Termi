@@ -12,6 +12,18 @@ var sfx_volume: float = 0.85
 var creative_mode: bool = false
 var load_existing_save: bool = false
 var time_of_day: float = 0.28 # 0.0 = medianoche, 0.25 = amanecer, 0.5 = mediodía, 0.75 = atardecer
+var day_count: int = 1
+var bestiary_kills: Dictionary = {} # mob_type -> int
+
+const BESTIARY_DB := [
+	{ "id": "sporeling", "name": "Esporín (Sporeling)", "tier": "Día · Pradera/Bosque", "lore": "Hongo-slime territorial nacido de la humedad fértil. Pacífico hasta que lo golpeas.", "drops": "Tintes Rojo/Amarillo/Cian" },
+	{ "id": "oreback", "name": "Escarabajo de Mena (Oreback)", "tier": "Día · Montañas/Cuevas", "lore": "Coleóptero acorazado cuyo caparazón mineraliza vetas reales de cobre o hierro.", "drops": "Pepitas de Cobre o Hierro" },
+	{ "id": "umbrax", "name": "Acechador de Obsidiana (Umbrax)", "tier": "Noche · Los Resonantes", "lore": "Sombra fracturada de obsidiana con grietas violeta. Embiste velozmente desde la oscuridad.", "drops": "Fragmento de Prisma, Carbón" },
+	{ "id": "quartz_sentinel", "name": "Centinela de Cuarzo", "tier": "Noche · Los Resonantes", "lore": "Entidad flotante de cristales rotando que dispara agujas de luz pura.", "drops": "Fragmentos de Prisma" },
+	{ "id": "cinderkin", "name": "Gólem de Escoria (Cinderkin)", "tier": "Cuevas Profundas / Lava", "lore": "Tanque lento de roca volcánica con venas de magma vivo junto a la lava profunda.", "drops": "Lingote de Hierro, Azufre, Carbón" },
+	{ "id": "tvelkron_boss", "name": "Tvelkron · Coloso de Corteza", "tier": "Jefe · >120 bloques", "lore": "Guardián ancestral de dos fases que ruge al caer bajo el 50% de vida.", "drops": "Núcleo de Prisma, Titanio, Antorchas Prisma" },
+	{ "id": "prism_guardian", "name": "Guardián de Prisma", "tier": "Jefe · Mazmorra Subterránea", "lore": "Señor cristalino sellado bajo los templos antiguos de la Fractura del Prisma.", "drops": "Núcleos de Prisma x2, Aleación Titanio" }
+]
 
 var active_world_id: String = "world_default"
 var active_world_name: String = "Valle de Terralum"
@@ -139,6 +151,8 @@ func create_new_world(wname: String, is_creative: bool, seed_text: String) -> St
 	creative_mode = is_creative
 	load_existing_save = false
 	time_of_day = 0.28
+	day_count = 1
+	bestiary_kills = {}
 	return wid
 
 func select_world(wid: String) -> bool:
@@ -232,6 +246,13 @@ func play_sfx(kind: String) -> void:
 func set_ambient_audio(is_night: bool, rain_intensity: float, near_fire: bool) -> void:
 	if sound != null:
 		sound.set_environment_state(is_night, rain_intensity, near_fire)
+
+func is_resonance_night() -> bool:
+	return (day_count % 5 == 0)
+
+func record_bestiary_kill(mtype: String) -> void:
+	var key: String = "tvelkron_boss" if mtype == "sylvarok_boss" else mtype
+	bestiary_kills[key] = int(bestiary_kills.get(key, 0)) + 1
 
 func play_tone(_f1: float, _f2: float = 0.0, _dur: float = 0.1, _vol: float = 0.15) -> void:
 	play_sfx("pop")

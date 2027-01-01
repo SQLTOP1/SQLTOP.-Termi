@@ -308,6 +308,12 @@ func _get_or_build_sfx(kind: String) -> AudioStreamWAV:
 			wav = _synth_metallic(0.36, 392.0, 523.25, 0.18)
 		"roar":
 			wav = _synth_filtered_noise(0.55, 0.36, 0.82, 145.0, 52.0)
+		"dash":
+			wav = _synth_filtered_noise(0.18, 0.28, 0.62, 520.0, 180.0)
+		"shield_block":
+			wav = _synth_metallic(0.16, 660.0, 990.0, 0.30)
+		"combo_crit":
+			wav = _synth_metallic(0.20, 440.0, 880.0, 0.28)
 		"magic":
 			wav = _synth_metallic(0.22, 740.0, 1180.0, 0.24)
 		"bow":

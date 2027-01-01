@@ -87,6 +87,7 @@ func _boot_world_deferred() -> void:
 
 	_world.village_discovered.connect(_on_village_discovered)
 	_world.dungeon_discovered.connect(_on_dungeon_discovered)
+	_world.structure_discovered.connect(_on_structure_discovered)
 	call_deferred("_spawn_ecosystem_deferred")
 	_boot_ready = true
 
@@ -105,12 +106,12 @@ func _process(delta: float) -> void:
 			_ambient_t = 0.35
 			var near_fire: bool = _world.has_fire_near(_player.global_position, 8.5)
 			GameState.set_ambient_audio(_sky.is_night(), _sky.rain_intensity, near_fire)
-			# Modular suavemente el color del follaje (blanco cálido de día, azulado suave de noche, nunca negro)
+			# Actualizar uniform day_tint del ShaderMaterial de follaje con viento
 			if _world.foliage_mat != null:
-				var night_foliage := Color(0.54, 0.64, 0.82, 1.0)
-				var day_foliage := Color(1.0, 0.99, 0.94, 1.0)
-				_world.foliage_mat.albedo_color = night_foliage.lerp(day_foliage, _sky.day_factor)
-			# Reforzar sincronía de niebla de horizonte con el cielo y distancia de chunks
+				var night_foliage := Color(0.50, 0.62, 0.84, 1.0)
+				var day_foliage := Color(1.0, 0.98, 0.92, 1.0)
+				_world.foliage_mat.set_shader_parameter("day_tint", night_foliage.lerp(day_foliage, _sky.day_factor))
+			# Reforzar sincronía de niebla de horizonte con el cielo y bioma actual
 			if _sky.env_res != null:
 				var vd_c: float = float(GameState.view_distance_chunks)
 				_sky.env_res.fog_enabled = true
@@ -140,6 +141,20 @@ func _on_dungeon_discovered(center: Vector3) -> void:
 		_spawner.spawn_prism_guardian(center)
 	if _player != null and is_instance_valid(_player):
 		_player.emit_signal("notify_corner", "¡Mazmorra del Guardián de Prisma descubierta! Mira el minimapa ♦")
+
+func _on_structure_discovered(center: Vector3, struct_type: String) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	if struct_type == "watchtower":
+		_player.emit_signal("notify_corner", "¡Torre de Vigía en Ruinas descubierta! Sube a la cima por su cofre")
+	elif struct_type == "prism_crypt":
+		if _spawner != null and is_instance_valid(_spawner):
+			_spawner.spawn_crypt_resonants(center)
+		_player.emit_signal("notify_corner", "¡Cripta del Prisma descubierta! Resonantes custodian el cofre raro ♦")
+	elif struct_type == "tvelkron_sanctuary":
+		if _spawner != null and is_instance_valid(_spawner):
+			_spawner.spawn_tvelkron_sanctuary_boss(center)
+		_player.emit_signal("notify_corner", "¡Santuario de Tvelkron descubierto! El Guardián aguarda en la arena ♦")
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

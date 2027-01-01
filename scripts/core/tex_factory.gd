@@ -161,6 +161,10 @@ static func get_item_name(id: int) -> String:
 		149: return "Botas de Viento"
 		150: return "Amuleto Aéreo"
 		151: return "Anillo de Minero"
+		152: return "Tinte Rojo"
+		153: return "Tinte Amarillo"
+		154: return "Tinte Cian Prisma"
+		155: return "Piedra de Hogar"
 		_: return "Ítem"
 
 static func get_tier_color(tier: int) -> Color:
@@ -177,12 +181,12 @@ static func get_tier_color(tier: int) -> Color:
 
 static func get_item_color(id: int) -> Color:
 	match id:
-		1: return Color("#5A8E44")
-		2: return Color("#785438")
-		3: return Color("#747B85")
+		1: return Color("#4A7D3A")
+		2: return Color("#6E4A2E")
+		3: return Color("#727984")
 		4: return Color("#6C4A30")
 		5: return Color("#AA7A4B")
-		6: return Color("#447A38")
+		6: return Color("#386A30")
 		7: return Color("#CCBA8A")
 		8: return Color("#34CFC6")
 		9: return Color("#7E8694")
@@ -230,6 +234,10 @@ static func get_item_color(id: int) -> Color:
 		149: return Color("#56D896")
 		150: return Color("#88D4FF")
 		151: return Color("#F4C442")
+		152: return Color("#D93838")
+		153: return Color("#F2C938")
+		154: return Color("#38E8E2")
+		155: return Color("#7896FF")
 		_:
 			if id >= 60 and id <= 68: return get_tier_color(id - 60)
 			if id >= 70 and id <= 78: return get_tier_color(id - 70)
@@ -255,16 +263,19 @@ static func get_shared_atlas_material() -> StandardMaterial3D:
 	return mat
 
 static func _add_drop_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n: Vector3, tile: int, shade: float) -> void:
-	var u0: float = (float(tile) + 0.02) / VoxelWorld.ATLAS_TILES
-	var u1: float = (float(tile) + 0.98) / VoxelWorld.ATLAS_TILES
+	var inset: float = 0.002
+	var u0: float = (float(tile) + inset) / VoxelWorld.ATLAS_TILES
+	var u1: float = (float(tile) + 1.0 - inset) / VoxelWorld.ATLAS_TILES
+	var v0: float = inset
+	var v1: float = 1.0 - inset
 	var c := Color(shade, shade, shade, 1.0)
 	st.set_normal(n)
-	st.set_color(c); st.set_uv(Vector2(u0, 0.98)); st.add_vertex(p0)
-	st.set_color(c); st.set_uv(Vector2(u1, 0.02)); st.add_vertex(p2)
-	st.set_color(c); st.set_uv(Vector2(u1, 0.98)); st.add_vertex(p1)
-	st.set_color(c); st.set_uv(Vector2(u0, 0.98)); st.add_vertex(p0)
-	st.set_color(c); st.set_uv(Vector2(u0, 0.02)); st.add_vertex(p3)
-	st.set_color(c); st.set_uv(Vector2(u1, 0.02)); st.add_vertex(p2)
+	st.set_color(c); st.set_uv(Vector2(u0, v1)); st.add_vertex(p0)
+	st.set_color(c); st.set_uv(Vector2(u1, v0)); st.add_vertex(p2)
+	st.set_color(c); st.set_uv(Vector2(u1, v1)); st.add_vertex(p1)
+	st.set_color(c); st.set_uv(Vector2(u0, v1)); st.add_vertex(p0)
+	st.set_color(c); st.set_uv(Vector2(u0, v0)); st.add_vertex(p3)
+	st.set_color(c); st.set_uv(Vector2(u1, v0)); st.add_vertex(p2)
 
 static func get_drop_block_mesh(block_id: int) -> ArrayMesh:
 	if _drop_block_mesh_cache.has(block_id):
@@ -369,111 +380,99 @@ static func get_mob_texture(key: String) -> ImageTexture:
 				"sheep_wool":
 					var cx: int = x % 6
 					var cy: int = (y + (x / 6) * 3) % 6
-					var base_w: Color = Color("#F4EFE4") if not (cx == 0 or cy == 0) else Color("#CFC4AE")
-					if cx == 2 and cy == 2: base_w = Color("#FFFBF2")
-					c = _jitter(base_w, 0.04, x, y, 11).darkened(v_grad * 0.14)
+					var base_w: Color = Color("#F5F0E6") if not (cx == 0 or cy == 0) else Color("#D8CEBC")
+					if cx == 2 and cy == 2: base_w = Color("#FFFDF8")
+					c = _jitter(base_w, 0.03, x, y, 11)
 				"sheep_face":
-					c = _jitter(Color("#D4B89B"), 0.045, x, y, 12).darkened(v_grad * 0.12)
-					if y < 7:
-						c = _jitter(Color("#F4EFE4") if ((x + y * 2) % 5 != 0) else Color("#D4C8B4"), 0.04, x, y, 13)
-					elif y >= 21 and x >= 10 and x <= 21:
-						c = _jitter(Color("#AE826A"), 0.04, x, y, 14)
+					c = _jitter(Color("#D6BC9F"), 0.035, x, y, 12)
 				"cow_hide":
-					var spot_c: bool = ((x >= 4 and x <= 13 and y >= 5 and y <= 14) or (x >= 18 and x <= 28 and y >= 15 and y <= 26) or (x >= 20 and x <= 27 and y >= 3 and y <= 9))
-					var base_cow: Color = Color("#3A2B24") if not spot_c else Color("#F2ECE2")
-					c = _jitter(base_cow, 0.04, x, y, 15).darkened(v_grad * 0.12)
+					# Manchas suaves coherentes sin cortes en aristas
+					var d1: float = Vector2(float(x) - 10.0, float(y) - 11.0).length()
+					var d2: float = Vector2(float(x) - 23.0, float(y) - 21.0).length()
+					var is_white_spot: bool = (d1 < 5.2 or d2 < 5.8)
+					var base_cow: Color = Color("#F2ECE2") if is_white_spot else Color("#44332A")
+					c = _jitter(base_cow, 0.03, x, y, 15)
 				"cow_face":
-					c = _jitter(Color("#48362D"), 0.04, x, y, 16).darkened(v_grad * 0.10)
-					if x >= 12 and x <= 19 and y >= 4 and y <= 18:
-						c = _jitter(Color("#EFE8DC"), 0.03, x, y, 17) # Mancha frontal blanca
+					c = _jitter(Color("#4A372E"), 0.03, x, y, 16)
 				"cow_snout":
-					c = _jitter(Color("#D4A8A4"), 0.04, x, y, 18).darkened(v_grad * 0.10)
+					c = _jitter(Color("#D8ACA8"), 0.03, x, y, 18)
 				"pig_skin":
-					var base_p: Color = Color("#F0A8AC").darkened(v_grad * 0.12)
-					if y > 24: base_p = Color("#F7C6C8")
-					c = _jitter(base_p, 0.04, x, y, 19)
+					c = _jitter(Color("#F0A6AA"), 0.03, x, y, 19)
 				"pig_snout":
-					c = _jitter(Color("#DF8C94"), 0.035, x, y, 20)
+					c = _jitter(Color("#DF8B93"), 0.025, x, y, 20)
 				"chicken_feather":
-					var is_rim: bool = (y % 5 == 4) or ((x + (y / 5) * 3) % 6 == 0)
-					c = _jitter(Color("#FAF6EE") if not is_rim else Color("#DDD5C6"), 0.035, x, y, 25).darkened(v_grad * 0.10)
+					var is_rim: bool = (y % 6 == 5) or ((x + (y / 6) * 3) % 6 == 0)
+					c = _jitter(Color("#FAF6EE") if not is_rim else Color("#E4DDD0"), 0.025, x, y, 25)
 				"chicken_comb":
-					c = _jitter(Color("#D93838"), 0.04, x, y, 26)
+					c = _jitter(Color("#D93838"), 0.03, x, y, 26)
 				"deer_fur":
-					var base_d: Color = Color("#B07646").darkened(v_grad * 0.16)
-					if y < 5: base_d = base_d.darkened(0.10)
-					elif y > 24: base_d = Color("#E6D2B4")
-					if ((x >= 6 and x <= 9 and y >= 8 and y <= 11) or (x >= 21 and x <= 24 and y >= 9 and y <= 12) or (x >= 13 and x <= 16 and y >= 15 and y <= 18)):
-						base_d = Color("#F2E4CA")
-					c = _jitter(base_d, 0.05, x, y, 21)
+					var base_d: Color = Color("#B47A4A")
+					var sp1: float = Vector2(float(x) - 9.0, float(y) - 10.0).length()
+					var sp2: float = Vector2(float(x) - 22.0, float(y) - 18.0).length()
+					if sp1 < 2.2 or sp2 < 2.2:
+						base_d = Color("#EFE0C4")
+					c = _jitter(base_d, 0.035, x, y, 21)
 				"deer_dark":
-					c = _jitter(Color("#52331E"), 0.045, x, y, 22).darkened(v_grad * 0.18)
-					if y >= 25: c = _jitter(Color("#241812"), 0.03, x, y, 23)
+					c = _jitter(Color("#4E3220"), 0.03, x, y, 22)
 				"fox_fur":
-					var base_f: Color = Color("#E26A24").darkened(v_grad * 0.14)
-					if y < 6: base_f = Color("#B84C16")
-					elif y > 23: base_f = Color("#F6EFE4")
-					c = _jitter(base_f, 0.05, x, y, 31)
+					c = _jitter(Color("#E06A24"), 0.035, x, y, 31)
 				"fox_cream":
-					c = _jitter(Color("#F6EFE4"), 0.04, x, y, 33).darkened(v_grad * 0.09)
+					c = _jitter(Color("#F6EFE4"), 0.025, x, y, 33)
 				"bird_feather":
-					var is_r: bool = (y % 5 == 4) or ((x + (y / 5) * 3) % 6 == 0)
-					c = _jitter(Color("#F4EFE6") if not is_r else Color("#C8B99E"), 0.04, x, y, 41).darkened(v_grad * 0.12)
+					var is_r: bool = (y % 6 == 5)
+					c = _jitter(Color("#F2EDE4") if not is_r else Color("#D4C6AE"), 0.03, x, y, 41)
 				"cat_orange":
-					# Pelaje naranja atigrado cálido limpio para Tomate (sin tonos fríos ni deformación)
 					var is_tabby: bool = (y % 8 == 2 or y % 8 == 3) and ((x + y) % 3 != 0)
 					var base_c: Color = Color("#F59638") if not is_tabby else Color("#C6641A")
-					if y > 26:
-						base_c = Color("#FCECD6") # Barriga crema cálida
-					c = _jitter(base_c, 0.035, x, y, 51)
+					c = _jitter(base_c, 0.03, x, y, 51)
 					c = Color(clampf(c.r + fur_streak, 0.0, 1.0), clampf(c.g + fur_streak * 0.7, 0.0, 1.0), clampf(c.b + fur_streak * 0.3, 0.0, 1.0), 1.0)
 				"cat_head":
-					# Cabeza cálida de Tomate con frente atigrada en M y mejillas suaves
-					var forehead_m: bool = (y >= 4 and y <= 10 and (x == 11 or x == 12 or x == 15 or x == 16 or x == 19 or x == 20))
-					var base_ch: Color = Color("#C46218") if forehead_m else Color("#F5983C")
-					if y > 22:
-						base_ch = Color("#FCECD6")
-					c = _jitter(base_ch, 0.03, x, y, 56)
+					var base_ch: Color = Color("#F5983C")
+					c = _jitter(base_ch, 0.025, x, y, 56)
 				"cat_cream":
-					c = _jitter(Color("#FFF2DF"), 0.025, x, y, 52)
+					c = _jitter(Color("#FFF2DF"), 0.02, x, y, 52)
 				"cat_pink":
-					c = _jitter(Color("#F4A4AC"), 0.03, x, y, 55)
+					c = _jitter(Color("#F4A4AC"), 0.025, x, y, 55)
+				"sporeling_cap":
+					var ds1: float = Vector2(float(x) - 8.0, float(y) - 9.0).length()
+					var ds2: float = Vector2(float(x) - 22.0, float(y) - 20.0).length()
+					var base_sp: Color = Color("#58F4E8") if (ds1 < 4.2 or ds2 < 3.8) else Color("#B8327A")
+					c = _jitter(base_sp, 0.04, x, y, 61)
+				"sporeling_body":
+					c = _jitter(Color("#DDF4D8"), 0.035, x, y, 62)
+				"oreback_shell_cu":
+					var vein_cu: bool = ((x + y) % 9 == 0) or ((x * 2 - y) % 13 == 0)
+					c = _jitter(Color("#E07E3E") if vein_cu else Color("#464C58"), 0.04, x, y, 63)
+				"oreback_shell_fe":
+					var vein_fe: bool = ((x + y) % 9 == 0) or ((x * 2 - y) % 13 == 0)
+					c = _jitter(Color("#D6DEE8") if vein_fe else Color("#3E4452"), 0.04, x, y, 64)
+				"umbrax_body":
+					var crack_u: bool = ((x + y * 2) % 15 == 0) or (x == 16 and y % 3 != 0)
+					c = _jitter(Color("#9A4CFF") if crack_u else Color("#1D1B2C"), 0.035, x, y, 65)
+				"quartz_crystal":
+					var facet: bool = ((x + y) % 7 == 0)
+					c = _jitter(Color("#E8FCFF") if facet else Color("#72E4F8"), 0.035, x, y, 66)
+				"cinderkin_rock":
+					var magma: bool = ((x * 3 + y * 2) % 13 == 0) or ((x - y * 2) % 17 == 0)
+					c = _jitter(Color("#FF6E22") if magma else Color("#2E2626"), 0.04, x, y, 67)
 				"ash_armor":
-					# Zombi Sombra bien visible de noche (gris-pizarra con runas cian brillantes)
-					c = _jitter(Color("#2E3A4E"), 0.04, x, y, 61)
+					c = _jitter(Color("#2E3A4E"), 0.04, x, y, 68)
 					if x == 15 or x == 16 or y == 15:
 						c = Color("#34E8DC")
-					if y <= 1 or y >= 30 or x <= 1 or x >= 30:
-						c = Color("#4C5E7C")
-				"ash_face":
-					c = _jitter(Color("#263042"), 0.04, x, y, 62)
-					if y >= 22 and y <= 24 and x >= 10 and x <= 21:
-						c = Color("#34E8DC")
-				"skeleton_bone":
-					var rib: bool = (y % 5 == 1 and x >= 6 and x <= 25)
-					c = _jitter(Color("#E8E4D8") if not rib else Color("#5A5E68"), 0.035, x, y, 65)
-				"skeleton_face":
-					c = _jitter(Color("#ECE8DC"), 0.03, x, y, 66)
-					if y >= 22 and y <= 25 and x >= 9 and x <= 22 and (x % 3 != 0):
-						c = Color("#20242C")
 				"boss_bark":
 					var groove: bool = (x % 5 == 0 or (x + y / 4) % 9 == 0)
-					c = _jitter(Color("#4A3528") if not groove else Color("#2C1E14"), 0.05, x, y, 71).darkened(v_grad * 0.14)
+					c = _jitter(Color("#4A3528") if not groove else Color("#2C1E14"), 0.05, x, y, 71)
 					if (x >= 14 and x <= 17) and y >= 8 and y <= 23: c = Color("#F4B942")
 				"boss_moss":
-					c = _jitter(Color("#468640"), 0.07, x, y, 72).darkened(v_grad * 0.14)
+					c = _jitter(Color("#468640"), 0.05, x, y, 72)
 				"villager_robe":
 					var fold: bool = (x % 6 == 0)
-					c = _jitter(Color("#3C727E") if not fold else Color("#2C5862"), 0.045, x, y, 81).darkened(v_grad * 0.12)
-					if y >= 18 and y <= 21: c = _jitter(Color("#7A4E2C"), 0.04, x, y, 85)
-					if y >= 18 and y <= 21 and x >= 14 and x <= 17: c = Color("#F4B942")
+					c = _jitter(Color("#3C727E") if not fold else Color("#2C5862"), 0.04, x, y, 81)
 				"villager_skin":
-					c = _jitter(Color("#E4B690"), 0.035, x, y, 82).darkened(v_grad * 0.08)
-					if y < 6: c = _jitter(Color("#6A4428"), 0.05, x, y, 83)
+					c = _jitter(Color("#E4B690"), 0.03, x, y, 82)
 				"villager_hat":
 					var weave: bool = ((x + y) % 4 == 0)
-					c = _jitter(Color("#CFA458") if not weave else Color("#B4883E"), 0.05, x, y, 84)
-					if y >= 25: c = Color("#8E3C3C")
+					c = _jitter(Color("#CFA458") if not weave else Color("#B4883E"), 0.04, x, y, 84)
 				_:
 					c = _jitter(Color("#8892A0"), 0.05, x, y, 99)
 			img.set_pixel(x, y, c)
@@ -716,6 +715,28 @@ static func get_item_icon(id: int) -> ImageTexture:
 				if r2 >= 5.0 and r2 <= 13.5:
 					img.set_pixel(x, y, Color("#F6C844") if y < 9 else Color("#B88420"))
 		img.set_pixel(7, 3, Color("#FF7834")); img.set_pixel(8, 3, Color("#FFE266")); img.set_pixel(7, 4, Color("#FFE266")); img.set_pixel(8, 4, Color("#FF7834"))
+	elif id >= 152 and id <= 154:
+		# Tintes recolectables de flores (montículo de pigmento + brillo)
+		for y in range(4, 14):
+			for x in range(3, 13):
+				var dx: float = float(x) - 7.5
+				var dy: float = float(y) - 9.0
+				if (dx * dx) / 20.0 + (dy * dy) / 14.0 <= 1.0:
+					var c_dye: Color = col.lightened(0.22) if (y < 8 and x < 8) else (col.darkened(0.22) if y > 11 else col)
+					img.set_pixel(x, y, _jitter(c_dye, 0.05, x, y, id))
+		img.set_pixel(6, 6, Color("#FFFFFF"))
+		img.set_pixel(7, 5, col.lightened(0.35))
+	elif id == 155:
+		# Piedra de Hogar (piedra rúnica azul-violeta con espiral luminosa)
+		for y in range(2, 14):
+			for x in range(3, 13):
+				var dx: float = float(x) - 7.5
+				var dy: float = float(y) - 7.5
+				if (dx * dx) / 22.0 + (dy * dy) / 30.0 <= 1.0:
+					img.set_pixel(x, y, Color("#3B4870") if (y > 9 or x > 9) else Color("#586BA2"))
+		for p_xy in [[7, 5], [8, 5], [9, 6], [9, 7], [8, 8], [7, 8], [6, 9], [6, 10], [7, 10], [8, 10]]:
+			img.set_pixel(int(p_xy[0]), int(p_xy[1]), Color("#56FFF5"))
+		img.set_pixel(7, 7, Color("#FFFFFF"))
 
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_icon_cache[id] = tex

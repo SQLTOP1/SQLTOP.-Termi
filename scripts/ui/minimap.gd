@@ -5,6 +5,19 @@ const MAP_RES := 33 # 33x33 muestras (2 bloques por píxel = 66x66 bloques visib
 const STEP_BLK := 2
 const REFRESH_INTERVAL := 0.45 # 2.2 FPS: cero lag en Android
 
+const CIRCLE_SHADER_CODE := """shader_type canvas_item;
+void fragment() {
+	vec2 d = UV - vec2(0.5);
+	float r = length(d);
+	if (r > 0.492) {
+		discard;
+	}
+	vec4 tex_col = texture(TEXTURE, UV);
+	float vig = smoothstep(0.492, 0.36, r);
+	COLOR = vec4(tex_col.rgb * mix(0.76, 1.0, vig), tex_col.a);
+}
+"""
+
 var player: PlayerController = null
 var _img: Image = null
 var _tex: ImageTexture = null
@@ -22,13 +35,13 @@ func _ready() -> void:
 	frame.size = Vector2(172, 172)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.08, 0.14, 0.88)
+	sb.bg_color = Color(0.05, 0.08, 0.14, 0.90)
 	sb.border_color = Color("#F4B942")
 	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(12)
+	sb.set_corner_radius_all(86)
 	sb.set_content_margin_all(4)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
-	sb.shadow_size = 6
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 7
 	frame.add_theme_stylebox_override("panel", sb)
 	add_child(frame)
 
@@ -42,6 +55,11 @@ func _ready() -> void:
 	_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
 	_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = CIRCLE_SHADER_CODE
+	var smat := ShaderMaterial.new()
+	smat.shader = sh
+	_tex_rect.material = smat
 	frame.add_child(_tex_rect)
 
 	_coord_lbl = Label.new()
@@ -82,6 +100,11 @@ func _refresh_map() -> void:
 			_img.set_pixel(mx, my, col)
 	_tex.update(_img)
 
+func _clamp_circle(v: Vector2, max_r: float) -> Vector2:
+	if v.length() > max_r:
+		return v.normalized() * max_r
+	return v
+
 func _draw() -> void:
 	if player == null or not is_instance_valid(player):
 		return
@@ -90,24 +113,24 @@ func _draw() -> void:
 	var px: float = player.global_position.x
 	var pz: float = player.global_position.z
 
+	# Aro interior sutil dorado del minimapa circular
+	draw_arc(center, 83.0, 0.0, TAU, 48, Color("#F4B942"), 2.4)
+
 	# Punto naranja para el gato compañero Tomate
 	for cat_node in get_tree().get_nodes_in_group("companion_cat"):
 		if cat_node is Node3D:
 			var cn := cat_node as Node3D
-			var dx: float = (cn.global_position.x - px) * scale_px
-			var dz: float = (cn.global_position.z - pz) * scale_px
-			if absf(dx) < 74.0 and absf(dz) < 74.0:
-				draw_circle(center + Vector2(dx, dz), 5.5, Color("#FF9428"))
-				draw_arc(center + Vector2(dx, dz), 5.5, 0.0, TAU, 16, Color.WHITE, 1.5)
+			var dv := Vector2((cn.global_position.x - px) * scale_px, (cn.global_position.z - pz) * scale_px)
+			if dv.length() <= 74.0:
+				draw_circle(center + dv, 5.5, Color("#FF9428"))
+				draw_arc(center + dv, 5.5, 0.0, TAU, 16, Color.WHITE, 1.5)
 
-	# Marcador dorado para aldeas descubiertas
+	# Marcador dorado para aldeas descubiertas (restringido al borde circular)
 	if player.world != null:
 		for vc_raw in player.world.discovered_villages:
 			var vc: Vector2 = vc_raw
-			var vdx: float = (vc.x - px) * scale_px
-			var vdz: float = (vc.y - pz) * scale_px
-			var clamped := Vector2(clampf(vdx, -72.0, 72.0), clampf(vdz, -72.0, 72.0))
-			var mp: Vector2 = center + clamped
+			var vvec := _clamp_circle(Vector2((vc.x - px) * scale_px, (vc.y - pz) * scale_px), 72.0)
+			var mp: Vector2 = center + vvec
 			var pts := PackedVector2Array([
 				mp + Vector2(0.0, -7.5),
 				mp + Vector2(7.5, 0.0),
@@ -119,10 +142,8 @@ func _draw() -> void:
 		# Marcador cian brillante para Mazmorras del Guardián de Prisma
 		for dc_raw in player.world.discovered_dungeons:
 			var dc: Vector2 = dc_raw
-			var ddx: float = (dc.x - px) * scale_px
-			var ddz: float = (dc.y - pz) * scale_px
-			var dclamped := Vector2(clampf(ddx, -72.0, 72.0), clampf(ddz, -72.0, 72.0))
-			var dmp: Vector2 = center + dclamped
+			var dvec := _clamp_circle(Vector2((dc.x - px) * scale_px, (dc.y - pz) * scale_px), 72.0)
+			var dmp: Vector2 = center + dvec
 			var dpts := PackedVector2Array([
 				dmp + Vector2(0.0, -8.5),
 				dmp + Vector2(7.0, 0.0),
