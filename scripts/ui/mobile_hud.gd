@@ -459,12 +459,14 @@ func _build_hud() -> void:
 	xp_bar.show_percentage = false
 	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var xbg := StyleBoxFlat.new()
-	xbg.bg_color = Color(0.05, 0.08, 0.14, 0.78)
+	xbg.bg_color = Color(0.068, 0.104, 0.156, 0.76)
+	xbg.border_color = Color(0.84, 0.72, 0.36, 0.50)
+	xbg.set_border_width_all(1)
 	xbg.set_corner_radius_all(4)
 	xp_bar.add_theme_stylebox_override("background", xbg)
 	var xf := StyleBoxFlat.new()
 	xf.bg_color = Color("#38E8A8")
-	xf.set_corner_radius_all(4)
+	xf.set_corner_radius_all(3)
 	xp_bar.add_theme_stylebox_override("fill", xf)
 	xp_row.add_child(xp_bar)
 
@@ -572,24 +574,26 @@ func _build_hud() -> void:
 
 	var b_pause := Button.new()
 	b_pause.text = "⚙"
-	b_pause.custom_minimum_size = Vector2(72, 72)
-	b_pause.add_theme_font_size_override("font_size", 34)
+	b_pause.custom_minimum_size = Vector2(66, 66)
+	b_pause.add_theme_font_size_override("font_size", 31)
 	b_pause.add_theme_color_override("font_color", Color("#FFF6E5"))
+	b_pause.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.09, 0.90))
+	b_pause.add_theme_constant_override("outline_size", 2)
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.08, 0.12, 0.22, 0.88)
-	psb.border_color = Color("#F4B942")
-	psb.set_border_width_all(3)
-	psb.set_corner_radius_all(18)
-	psb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-	psb.shadow_size = 6
-	psb.shadow_offset = Vector2(0, 3)
+	psb.bg_color = Color(0.068, 0.104, 0.156, 0.56)
+	psb.border_color = Color(0.90, 0.76, 0.40, 0.82)
+	psb.set_border_width_all(2)
+	psb.set_corner_radius_all(16)
+	psb.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
+	psb.shadow_size = 5
+	psb.shadow_offset = Vector2(0, 2)
 	b_pause.add_theme_stylebox_override("normal", psb)
 	var psb_p := psb.duplicate() as StyleBoxFlat
-	psb_p.bg_color = Color(0.18, 0.25, 0.38, 0.96)
-	psb_p.border_color = Color("#FFE088")
+	psb_p.bg_color = Color(0.14, 0.21, 0.32, 0.76)
+	psb_p.border_color = Color("#FFE28A")
 	b_pause.add_theme_stylebox_override("hover", psb_p)
 	b_pause.add_theme_stylebox_override("pressed", psb_p)
-	b_pause.pivot_offset = Vector2(36, 36)
+	b_pause.pivot_offset = Vector2(33, 33)
 	b_pause.button_down.connect(func() -> void: b_pause.scale = Vector2(0.92, 0.92))
 	b_pause.button_up.connect(func() -> void: b_pause.scale = Vector2.ONE)
 	b_pause.pressed.connect(_toggle_pause)
@@ -713,24 +717,43 @@ func _build_hud() -> void:
 	mana_bar.visible = not GameState.creative_mode
 	vrow.add_child(mana_bar)
 
+	var hb_frame := PanelContainer.new()
+	hb_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var hb_sb := StyleBoxFlat.new()
+	hb_sb.bg_color = Color(0.068, 0.104, 0.156, 0.66)
+	hb_sb.border_color = Color(0.84, 0.72, 0.36, 0.56)
+	hb_sb.set_border_width_all(2)
+	hb_sb.set_corner_radius_all(12)
+	hb_sb.content_margin_left = 6
+	hb_sb.content_margin_right = 6
+	hb_sb.content_margin_top = 5
+	hb_sb.content_margin_bottom = 5
+	hb_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	hb_sb.shadow_size = 6
+	hb_sb.shadow_offset = Vector2(0, 2)
+	hb_frame.add_theme_stylebox_override("panel", hb_sb)
+	bot.add_child(hb_frame)
+
 	hotbar_box = HBoxContainer.new()
 	hotbar_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	hotbar_box.add_theme_constant_override("separation", 5)
-	bot.add_child(hotbar_box)
+	hb_frame.add_child(hotbar_box)
 
 	_build_modals(root)
 
 func _vital_bar(col: Color) -> ProgressBar:
 	var pb := ProgressBar.new()
-	pb.custom_minimum_size = Vector2(106, 10)
+	pb.custom_minimum_size = Vector2(106, 11)
 	pb.show_percentage = false
 	var sb_bg := StyleBoxFlat.new()
-	sb_bg.bg_color = Color(0.06, 0.08, 0.14, 0.65)
+	sb_bg.bg_color = Color(0.068, 0.104, 0.156, 0.78)
+	sb_bg.border_color = Color(0.84, 0.72, 0.36, 0.52)
+	sb_bg.set_border_width_all(1)
 	sb_bg.set_corner_radius_all(4)
 	pb.add_theme_stylebox_override("background", sb_bg)
 	var sb_f := StyleBoxFlat.new()
 	sb_f.bg_color = col
-	sb_f.set_corner_radius_all(4)
+	sb_f.set_corner_radius_all(3)
 	pb.add_theme_stylebox_override("fill", sb_f)
 	return pb
 
@@ -738,13 +761,19 @@ func _pill_btn(txt: String) -> Button:
 	var b := Button.new()
 	b.text = txt
 	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", Color("#F5EFE2"))
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.15, 0.72)
-	sb.border_color = Color(0.95, 0.91, 0.86, 0.36)
+	sb.bg_color = Color(0.068, 0.104, 0.156, 0.58)
+	sb.border_color = Color(0.84, 0.72, 0.36, 0.62)
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(5)
 	b.add_theme_stylebox_override("normal", sb)
+	var sb_h := sb.duplicate() as StyleBoxFlat
+	sb_h.bg_color = Color(0.13, 0.19, 0.28, 0.74)
+	sb_h.border_color = Color("#E5C267")
+	b.add_theme_stylebox_override("hover", sb_h)
+	b.add_theme_stylebox_override("pressed", sb_h)
 	return b
 
 func _circle_btn(txt: String, br_offset: Vector2, diam: int, bg: Color, border: Color) -> Button:
@@ -757,21 +786,29 @@ func _circle_btn(txt: String, br_offset: Vector2, diam: int, bg: Color, border: 
 	b.offset_bottom = br_offset.y + float(diam)
 	b.pivot_offset = Vector2(float(diam) * 0.5, float(diam) * 0.5)
 	b.add_theme_font_size_override("font_size", 18)
-	b.add_theme_color_override("font_color", Color("#FFF8EC"))
+	b.add_theme_color_override("font_color", Color("#FFF9EE"))
+	b.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.09, 0.92))
+	b.add_theme_constant_override("outline_size", 2)
+	b.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.08, 0.85))
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	# Cristal oscuro translúcido Hytale (alpha 0.52) con matiz sutil del color de acción y borde brillante de 2px
+	var glass_base := Color(0.068, 0.104, 0.156, 1.0).lerp(Color(bg.r, bg.g, bg.b, 1.0), 0.24)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(3)
+	sb.bg_color = Color(glass_base.r, glass_base.g, glass_base.b, 0.52)
+	sb.border_color = Color(border.r, border.g, border.b, 0.88)
+	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(diam / 2)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.34)
 	sb.shadow_size = 5
-	sb.shadow_offset = Vector2(0, 3)
+	sb.shadow_offset = Vector2(0, 2)
 	b.add_theme_stylebox_override("normal", sb)
 	var sb_p := sb.duplicate() as StyleBoxFlat
-	sb_p.bg_color = border * Color(1.0, 1.0, 1.0, 0.78)
+	var press_col: Color = glass_base.lerp(Color(border.r, border.g, border.b, 1.0), 0.38)
+	sb_p.bg_color = Color(press_col.r, press_col.g, press_col.b, 0.70)
+	sb_p.border_color = Color(minf(1.0, border.r + 0.12), minf(1.0, border.g + 0.12), minf(1.0, border.b + 0.12), 0.98)
 	b.add_theme_stylebox_override("hover", sb_p)
 	b.add_theme_stylebox_override("pressed", sb_p)
-	b.button_down.connect(func() -> void: b.scale = Vector2(0.90, 0.90))
+	b.button_down.connect(func() -> void: b.scale = Vector2(0.92, 0.92))
 	b.button_up.connect(func() -> void: b.scale = Vector2.ONE)
 	return b
 
@@ -808,10 +845,10 @@ func _refresh_hotbar() -> void:
 		b.custom_minimum_size = Vector2(52, 52)
 		var is_sel: bool = (i == player.selected_slot)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.11, 0.19, 0.82 if is_sel else 0.58)
-		sb.border_color = Color("#F4B942") if is_sel else Color(0.92, 0.90, 0.86, 0.25)
-		sb.set_border_width_all(3 if is_sel else 1)
-		sb.set_corner_radius_all(10)
+		sb.bg_color = Color(0.11, 0.16, 0.24, 0.86) if is_sel else Color(0.068, 0.104, 0.156, 0.62)
+		sb.border_color = Color("#E5C267") if is_sel else Color(0.55, 0.64, 0.76, 0.34)
+		sb.set_border_width_all(2 if is_sel else 1)
+		sb.set_corner_radius_all(8)
 		b.add_theme_stylebox_override("normal", sb)
 		b.add_theme_stylebox_override("hover", sb)
 		b.add_theme_stylebox_override("pressed", sb)
@@ -876,7 +913,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.2"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.8.3"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -972,7 +1009,7 @@ func _build_modals(root: Control) -> void:
 	outer_v.add_child(hdr_row)
 
 	craft_title_lbl = Label.new()
-	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.2"
+	craft_title_lbl.text = "INVENTARIO, EQUIPO Y CRAFTEO · TERRALUM v2.8.3"
 	craft_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	craft_title_lbl.add_theme_font_size_override("font_size", 15)
 	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
@@ -1296,7 +1333,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.2"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.8.3"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()

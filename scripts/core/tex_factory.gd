@@ -526,7 +526,7 @@ static func get_item_icon(id: int) -> ImageTexture:
 		var top_c: Color = col.lightened(0.16)
 		var side_c: Color = col.darkened(0.18)
 		if id == 1:
-			top_c = Color("#5A8E44"); side_c = Color("#785438")
+			top_c = Color("#638C45"); side_c = Color("#7A5538")
 		elif id >= 12 and id <= 22:
 			top_c = Color("#747B85"); side_c = Color("#626872")
 		for y in range(2, 14):

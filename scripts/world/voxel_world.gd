@@ -200,7 +200,7 @@ void fragment() {
 	smat.set_shader_parameter("atlas_tiles", ATLAS_TILES)
 	terrain_mat = smat
 
-	# Agua cristalina estilo Hytale (turquesa/esmeralda, ALPHA = 0.76, ondas en UVs y reflejo solar)
+	# Agua cristalina móvil GLES3 estilo Hytale (ondas suaves, Fresnel y destello especular solar)
 	var wsh := Shader.new()
 	wsh.code = """
 shader_type spatial;
@@ -208,23 +208,29 @@ render_mode cull_disabled, blend_mix, depth_draw_never;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float wave = sin(wpos.x * 1.4 + TIME * 1.9) * cos(wpos.z * 1.3 + TIME * 1.5) * 0.045;
+	float wave = sin(wpos.x * 1.25 + TIME * 1.75) * cos(wpos.z * 1.15 + TIME * 1.35) * 0.042;
 	VERTEX.y += wave;
 }
 void fragment() {
-	vec2 uv_a = wpos.xz * 0.42 + vec2(TIME * 0.28, TIME * 0.19);
-	vec2 uv_b = wpos.xz * 0.68 - vec2(TIME * 0.22, -TIME * 0.25);
-	float w1 = sin(uv_a.x * 3.1) * cos(uv_a.y * 2.9);
-	float w2 = sin((uv_b.x + uv_b.y) * 2.6);
-	float caustic = smoothstep(0.45, 0.95, (w1 * 0.55 + w2 * 0.45) * 0.5 + 0.5);
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
-	vec3 turquoise = vec3(0.08, 0.62, 0.68);
-	vec3 emerald = vec3(0.14, 0.76, 0.72);
-	vec3 sun_glint = vec3(1.0, 0.96, 0.84);
-	vec3 base_col = mix(turquoise, emerald, caustic * 0.55 + fres * 0.35);
-	ALBEDO = mix(base_col, sun_glint, pow(caustic, 3.0) * 0.42 + fres * 0.22);
-	ROUGHNESS = 0.10;
-	SPECULAR = 0.82;
+	vec2 uv_a = wpos.xz * 0.44 + vec2(TIME * 0.24, TIME * 0.17);
+	vec2 uv_b = wpos.xz * 0.72 - vec2(TIME * 0.19, -TIME * 0.22);
+	float w1 = sin(uv_a.x * 3.0) * cos(uv_a.y * 2.8);
+	float w2 = sin((uv_b.x + uv_b.y) * 2.5);
+	float ripple = (w1 * 0.55 + w2 * 0.45);
+	float caustic = smoothstep(0.42, 0.94, ripple * 0.5 + 0.5);
+	vec3 n_wave = normalize(NORMAL + vec3(w1 * 0.09, 0.0, w2 * 0.09));
+	float fres = pow(1.0 - clamp(dot(n_wave, VIEW), 0.0, 1.0), 2.5);
+	vec3 sun_dir = normalize(vec3(0.45, 0.72, 0.35));
+	float spec_glint = pow(max(dot(reflect(-sun_dir, n_wave), VIEW), 0.0), 34.0);
+	vec3 deep_teal = vec3(0.06, 0.46, 0.58);
+	vec3 turquoise = vec3(0.11, 0.67, 0.70);
+	vec3 sky_refl = vec3(0.66, 0.86, 0.96);
+	vec3 sun_glint = vec3(1.0, 0.96, 0.86);
+	vec3 base_col = mix(deep_teal, turquoise, caustic * 0.58 + 0.28);
+	vec3 col = mix(base_col, sky_refl, fres * 0.40);
+	ALBEDO = mix(col, sun_glint, clamp(spec_glint * 0.68 + pow(caustic, 3.2) * 0.28, 0.0, 0.85));
+	ROUGHNESS = 0.08;
+	SPECULAR = 0.86;
 	ALPHA = 0.76;
 }
 """
@@ -1087,8 +1093,12 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool,
 					blk = _pick_underground_ore(wx, y, wz, depth, biome)
 				data[_idx(x, y, z)] = pack_v(blk)
 
-			# Agua SOLO en superficie abierta bajo el nivel del mar (nunca en túneles subterráneos)
-			if h < WATER_LEVEL:
+			# Agua SOLO en cuencas sólidas bajo el nivel del mar (nunca flotando en laderas ni sobre bocas de cueva)
+			if h < WATER_LEVEL and h >= 4:
+				if un_a(data[_idx(x, h, z)]) == B.AIR:
+					data[_idx(x, h, z)] = pack_v(B.SAND)
+				if un_a(data[_idx(x, h - 1, z)]) == B.AIR:
+					data[_idx(x, h - 1, z)] = pack_v(B.STONE)
 				for wy in range(h + 1, WATER_LEVEL + 1):
 					data[_idx(x, wy, z)] = pack_v(B.WATER)
 
@@ -1856,6 +1866,15 @@ func _push_quad(verts: PackedVector3Array, norms: PackedVector3Array, uvs: Packe
 	var c1 := Color(s1, s1, s1, 1.0)
 	var c2 := Color(s2, s2, s2, 1.0)
 	var c3 := Color(s3, s3, s3, 1.0)
+	if n.y > 0.5 and (tile_idx == 0.0 or tile_idx == 6.0 or tile_idx == 34.0 or tile_idx == 35.0):
+		var v0: float = sin(p0.x * 0.14 + cos(p0.z * 0.11) * 1.4) * cos(p0.z * 0.13 - sin(p0.x * 0.09) * 1.2)
+		var v1: float = sin(p1.x * 0.14 + cos(p1.z * 0.11) * 1.4) * cos(p1.z * 0.13 - sin(p1.x * 0.09) * 1.2)
+		var v2: float = sin(p2.x * 0.14 + cos(p2.z * 0.11) * 1.4) * cos(p2.z * 0.13 - sin(p2.x * 0.09) * 1.2)
+		var v3: float = sin(p3.x * 0.14 + cos(p3.z * 0.11) * 1.4) * cos(p3.z * 0.13 - sin(p3.x * 0.09) * 1.2)
+		c0 = Color(clampf(s0 * (1.0 + v0 * 0.06), 0.0, 1.12), clampf(s0 * (1.0 + v0 * 0.045), 0.0, 1.12), clampf(s0 * (1.0 - v0 * 0.045), 0.0, 1.12), 1.0)
+		c1 = Color(clampf(s1 * (1.0 + v1 * 0.06), 0.0, 1.12), clampf(s1 * (1.0 + v1 * 0.045), 0.0, 1.12), clampf(s1 * (1.0 - v1 * 0.045), 0.0, 1.12), 1.0)
+		c2 = Color(clampf(s2 * (1.0 + v2 * 0.06), 0.0, 1.12), clampf(s2 * (1.0 + v2 * 0.045), 0.0, 1.12), clampf(s2 * (1.0 - v2 * 0.045), 0.0, 1.12), 1.0)
+		c3 = Color(clampf(s3 * (1.0 + v3 * 0.06), 0.0, 1.12), clampf(s3 * (1.0 + v3 * 0.045), 0.0, 1.12), clampf(s3 * (1.0 - v3 * 0.045), 0.0, 1.12), 1.0)
 	var uv0 := Vector2(0.0, h_span)
 	var uv1 := Vector2(w_span, h_span)
 	var uv2 := Vector2(w_span, 0.0)

@@ -384,7 +384,7 @@ func _build_menu_ui() -> void:
 	)
 	_set_menu_highlight("mundos")
 
-	# Píldora compacta azul-pizarra con borde dorado fino en esquina superior derecha: icon.png + SQLTOP · v2.8.2
+	# Píldora compacta azul-pizarra con borde dorado fino en esquina superior derecha: icon.png + SQLTOP · v2.8.3
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	badge.offset_left = -216; badge.offset_right = -24
@@ -413,7 +413,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.8.2"
+	b_lbl.text = "SQLTOP · v2.8.3"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F4ECE0"))
 	bh.add_child(b_lbl)

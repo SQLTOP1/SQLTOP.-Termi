@@ -121,11 +121,12 @@ func _process(delta: float) -> void:
 				_world.foliage_mat.set_shader_parameter("day_tint", night_foliage.lerp(day_foliage, _sky.day_factor))
 			# Reforzar sincronía de niebla de horizonte con el cielo y bioma actual
 			if _sky.env_res != null:
-				var vd_c: float = float(GameState.view_distance_chunks)
+				var max_d: float = maxf(32.0, float(GameState.view_distance_chunks) * float(VoxelWorld.CS))
+				var r_pull: float = _sky.rain_intensity * 6.0
 				_sky.env_res.fog_enabled = true
 				_sky.env_res.fog_mode = Environment.FOG_MODE_DEPTH
-				_sky.env_res.fog_depth_begin = maxf(16.0, (vd_c - 1.5) * float(VoxelWorld.CS))
-				_sky.env_res.fog_depth_end = maxf(_sky.env_res.fog_depth_begin + 8.0, (vd_c - 0.15) * float(VoxelWorld.CS))
+				_sky.env_res.fog_depth_begin = maxf(16.0, max_d * 0.55 - r_pull)
+				_sky.env_res.fog_depth_end = maxf(_sky.env_res.fog_depth_begin + 10.0, max_d * 0.94 - r_pull)
 				_sky.env_res.fog_light_color = _sky.horizon_color
 
 func _spawn_ecosystem_deferred() -> void:
