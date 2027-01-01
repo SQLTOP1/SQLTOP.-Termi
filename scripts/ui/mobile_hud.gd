@@ -1,17 +1,17 @@
 extends CanvasLayer
 class_name MobileHUD
 
-var player: PlayerController
+var player: PlayerController = null
 
-var hp_bar: ProgressBar
-var hunger_bar: ProgressBar
-var mine_bar: ProgressBar
-var corner_lbl: Label
-var hotbar_box: HBoxContainer
-var slab_btn: Button
-var pause_panel: PanelContainer
-var craft_panel: PanelContainer
-var craft_list: VBoxContainer
+var hp_bar: ProgressBar = null
+var hunger_bar: ProgressBar = null
+var mine_bar: ProgressBar = null
+var corner_lbl: Label = null
+var hotbar_box: HBoxContainer = null
+var slab_btn: Button = null
+var pause_panel: PanelContainer = null
+var craft_panel: PanelContainer = null
+var craft_list: VBoxContainer = null
 var _notice_timer: float = 0.0
 
 const RECIPES := [
@@ -22,6 +22,10 @@ const RECIPES := [
 	{ "out": 9,  "qty": 2, "cost": [[3, 2]], "label": "2 Ladrillos (2 Piedra)" },
 	{ "out": 23, "qty": 2, "cost": [[6, 2]], "label": "2 Bayas (2 Hojas)" }
 ]
+
+func _ready() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 func setup(p: PlayerController) -> void:
 	player = p
@@ -36,7 +40,7 @@ func setup(p: PlayerController) -> void:
 func _process(delta: float) -> void:
 	if _notice_timer > 0.0:
 		_notice_timer -= delta
-		if _notice_timer <= 0.0 and corner_lbl:
+		if _notice_timer <= 0.0 and corner_lbl != null:
 			corner_lbl.visible = false
 
 func _build_hud() -> void:
@@ -122,8 +126,8 @@ func _build_hud() -> void:
 	rgrid.add_child(b_place)
 
 	var b_crouch := _act_btn("Agachar")
-	b_crouch.pressed.connect(func():
-		var on := player.toggle_crouch()
+	b_crouch.pressed.connect(func() -> void:
+		var on: bool = player.toggle_crouch()
 		b_crouch.modulate = Color("#F4B942") if on else Color.WHITE
 	)
 	rgrid.add_child(b_crouch)
@@ -146,8 +150,8 @@ func _build_hud() -> void:
 
 	slab_btn = _mini_btn("LOSA V: OFF")
 	slab_btn.custom_minimum_size = Vector2(78, 20)
-	slab_btn.pressed.connect(func():
-		var on := player.toggle_slab_mode()
+	slab_btn.pressed.connect(func() -> void:
+		var on: bool = player.toggle_slab_mode()
 		slab_btn.text = "LOSA V: ON" if on else "LOSA V: OFF"
 		slab_btn.modulate = Color("#F4B942") if on else Color.WHITE
 	)
@@ -199,24 +203,32 @@ func _act_btn(txt: String, bg: Color = Color(0.06, 0.08, 0.15, 0.44)) -> Button:
 	return b
 
 func _refresh_hotbar() -> void:
+	if hotbar_box == null or player == null:
+		return
 	for c in hotbar_box.get_children():
 		c.queue_free()
-	for i in range(7):
+	var slot_count: int = mini(7, player.inventory.size())
+	for i in range(slot_count):
 		var it: Dictionary = player.inventory[i]
-		var id: int = it["id"]
-		var cnt: int = it["count"]
+		var id: int = int(it.get("id", 0))
+		var cnt: int = int(it.get("count", 0))
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(40, 40)
 		b.add_theme_font_size_override("font_size", 10)
-		var label_txt := ""
+		var label_txt: String = ""
 		var col := Color("#707A88")
-		if id == 20: label_txt = "Pico"; col = Color("#7B8CA6")
-		elif id == 21: label_txt = "Luz"; col = Color("#F4B942")
-		elif id == 22: label_txt = "Pris"; col = Color("#2EC4B6")
-		elif id == 23: label_txt = "Com"; col = Color("#D64550")
+		if id == 20:
+			label_txt = "Pico"; col = Color("#7B8CA6")
+		elif id == 21:
+			label_txt = "Luz"; col = Color("#F4B942")
+		elif id == 22:
+			label_txt = "Pris"; col = Color("#2EC4B6")
+		elif id == 23:
+			label_txt = "Com"; col = Color("#D64550")
 		elif VoxelWorld.BLOCK_INFO.has(id):
-			label_txt = String(VoxelWorld.BLOCK_INFO[id]["name"]).substr(0, 3)
-			col = VoxelWorld.BLOCK_INFO[id]["color"]
+			var info: Dictionary = VoxelWorld.BLOCK_INFO[id]
+			label_txt = str(info["name"]).substr(0, 3)
+			col = info["color"]
 		b.text = ("%s\n%d" % [label_txt, cnt]) if cnt > 0 else ""
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = col * Color(0.65, 0.65, 0.65, 0.78 if cnt > 0 else 0.35)
@@ -224,8 +236,8 @@ func _refresh_hotbar() -> void:
 		sb.set_border_width_all(2 if i == player.selected_slot else 1)
 		sb.set_corner_radius_all(8)
 		b.add_theme_stylebox_override("normal", sb)
-		var idx := i
-		b.pressed.connect(func(): player.select_slot(idx))
+		var idx: int = i
+		b.pressed.connect(func() -> void: player.select_slot(idx))
 		hotbar_box.add_child(b)
 
 func _build_modals(root: Control) -> void:
@@ -249,18 +261,26 @@ func _build_modals(root: Control) -> void:
 	var sl := HSlider.new()
 	sl.min_value = 0.002; sl.max_value = 0.010; sl.step = 0.0005
 	sl.value = GameState.touch_sensitivity
-	sl.value_changed.connect(func(v: float): GameState.touch_sensitivity = v)
+	sl.value_changed.connect(func(v: float) -> void: GameState.touch_sensitivity = v)
 	pv.add_child(sl)
 
 	var vd_row := HBoxContainer.new(); vd_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	pv.add_child(vd_row)
-	for pair in [["Bajo", 2], ["Medio", 3], ["Alto", 4]]:
-		var vb := Button.new(); vb.text = pair[0]
-		vb.pressed.connect(func(): GameState.view_distance_chunks = pair[1]; _show_notice("Visión: " + pair[0]))
+	var vd_presets: Array = [["Bajo", 2], ["Medio", 3], ["Alto", 4]]
+	for pair_raw in vd_presets:
+		var pair: Array = pair_raw
+		var lbl_txt: String = str(pair[0])
+		var vd_val: int = int(pair[1])
+		var vb := Button.new()
+		vb.text = lbl_txt
+		vb.pressed.connect(func() -> void:
+			GameState.view_distance_chunks = vd_val
+			_show_notice("Visión: " + lbl_txt)
+		)
 		vd_row.add_child(vb)
 
 	var b_save := Button.new(); b_save.text = "Guardar Mundo"
-	b_save.pressed.connect(func(): player.save_progress(false))
+	b_save.pressed.connect(func() -> void: player.save_progress(false))
 	pv.add_child(b_save)
 
 	var b_res := Button.new(); b_res.text = "Continuar"
@@ -268,7 +288,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_child(b_res)
 
 	var b_menu := Button.new(); b_menu.text = "Menú Principal"
-	b_menu.pressed.connect(func():
+	b_menu.pressed.connect(func() -> void:
 		player.save_progress(true)
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
@@ -290,48 +310,57 @@ func _build_modals(root: Control) -> void:
 	craft_list = VBoxContainer.new()
 	cv.add_child(craft_list)
 	var c_close := Button.new(); c_close.text = "Cerrar"
-	c_close.pressed.connect(func(): craft_panel.visible = false)
+	c_close.pressed.connect(func() -> void: craft_panel.visible = false)
 	cv.add_child(c_close)
 
 func _open_craft() -> void:
+	if craft_list == null or player == null:
+		return
 	for c in craft_list.get_children():
 		c.queue_free()
-	for r in RECIPES:
-		var can := true
-		for pair in r["cost"]:
-			if player.count_item(pair[0]) < pair[1]:
+	for r_raw in RECIPES:
+		var rec: Dictionary = r_raw
+		var can: bool = true
+		var cost_list: Array = rec["cost"]
+		for pair_raw in cost_list:
+			var pair: Array = pair_raw
+			if player.count_item(int(pair[0])) < int(pair[1]):
 				can = false
 		var b := Button.new()
-		b.text = r["label"]
+		b.text = str(rec["label"])
 		b.disabled = not can
-		var rec: Dictionary = r
-		b.pressed.connect(func():
-			for pair in rec["cost"]:
-				player.consume_item(pair[0], pair[1])
-			player.add_item(rec["out"], rec["qty"])
+		b.pressed.connect(func() -> void:
+			var costs: Array = rec["cost"]
+			for p_raw in costs:
+				var p: Array = p_raw
+				player.consume_item(int(p[0]), int(p[1]))
+			player.add_item(int(rec["out"]), int(rec["qty"]))
 			GameState.play_tone(460.0, 740.0, 0.14, 0.18)
-			_show_notice("Crafteado: " + rec["label"])
+			_show_notice("Crafteado: " + str(rec["label"]))
 			_open_craft()
 		)
 		craft_list.add_child(b)
 	craft_panel.visible = true
 
 func _toggle_pause() -> void:
+	if pause_panel == null:
+		return
 	pause_panel.visible = not pause_panel.visible
 	get_tree().paused = pause_panel.visible
-	process_mode = Node.PROCESS_MODE_ALWAYS
 
 func _on_vitals(h: float, hg: float) -> void:
-	if hp_bar: hp_bar.value = h
-	if hunger_bar: hunger_bar.value = hg
+	if hp_bar != null:
+		hp_bar.value = h
+	if hunger_bar != null:
+		hunger_bar.value = hg
 
 func _on_mine_prog(pct: float) -> void:
-	if mine_bar:
+	if mine_bar != null:
 		mine_bar.visible = pct > 0.01
 		mine_bar.value = pct * 100.0
 
 func _show_notice(msg: String) -> void:
-	if corner_lbl:
+	if corner_lbl != null:
 		corner_lbl.text = msg
 		corner_lbl.visible = true
 		_notice_timer = 2.0

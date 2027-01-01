@@ -1,9 +1,10 @@
 extends Control
 
 var _elapsed: float = 0.0
-const TOTAL_DURATION := 2.8
+const TOTAL_DURATION: float = 2.8
 
-var _logo_canvas: Control
+var _logo_frame: PanelContainer
+var _logo_tex: TextureRect
 var _title_lbl: Label
 var _sub_lbl: Label
 var _bar_fill: ColorRect
@@ -21,24 +22,43 @@ func _ready() -> void:
 	# Contenedor central
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	vbox.custom_minimum_size = Vector2(420, 290)
-	vbox.offset_left = -210; vbox.offset_right = 210
-	vbox.offset_top = -145; vbox.offset_bottom = 145
+	vbox.custom_minimum_size = Vector2(440, 340)
+	vbox.offset_left = -220
+	vbox.offset_right = 220
+	vbox.offset_top = -170
+	vbox.offset_bottom = 170
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 12)
 	add_child(vbox)
 
-	# Logo geométrico voxel animado (cubo prisma)
-	_logo_canvas = Control.new()
-	_logo_canvas.custom_minimum_size = Vector2(120, 120)
-	_logo_canvas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_logo_canvas.draw.connect(_draw_voxel_logo)
-	vbox.add_child(_logo_canvas)
+	# Ícono oficial de Terralum / SQLTOP (personaje + gato naranja)
+	_logo_frame = PanelContainer.new()
+	_logo_frame.custom_minimum_size = Vector2(148, 148)
+	_logo_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_logo_frame.pivot_offset = Vector2(74, 74)
+	var frame_sb := StyleBoxFlat.new()
+	frame_sb.bg_color = Color(0.10, 0.05, 0.10, 0.92)
+	frame_sb.border_color = Color("#F4B942")
+	frame_sb.set_border_width_all(3)
+	frame_sb.set_corner_radius_all(22)
+	frame_sb.set_content_margin_all(4)
+	_logo_frame.add_theme_stylebox_override("panel", frame_sb)
+	_logo_frame.modulate.a = 0.0
+	vbox.add_child(_logo_frame)
+
+	_logo_tex = TextureRect.new()
+	_logo_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo_tex.custom_minimum_size = Vector2(134, 134)
+	var icon_res: Resource = load("res://icon.png")
+	if icon_res is Texture2D:
+		_logo_tex.texture = icon_res as Texture2D
+	_logo_frame.add_child(_logo_tex)
 
 	_title_lbl = Label.new()
 	_title_lbl.text = "SQLTOP"
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.add_theme_font_size_override("font_size", 52)
+	_title_lbl.add_theme_font_size_override("font_size", 50)
 	_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
 	_title_lbl.modulate.a = 0.0
 	vbox.add_child(_title_lbl)
@@ -65,25 +85,15 @@ func _ready() -> void:
 
 	GameState.play_tone(330.0, 520.0, 0.25, 0.16)
 
-func _draw_voxel_logo() -> void:
-	var c := Vector2(60, 60)
-	var pulse := 0.85 + clampf(_elapsed * 0.6, 0.0, 0.15) + sin(_elapsed * 4.5) * 0.03
-	var r := 44.0 * pulse
-	var top := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.88, -r * 0.45), c + Vector2(0, 0), c + Vector2(-r * 0.88, -r * 0.45)])
-	var left := PackedVector2Array([c + Vector2(-r * 0.88, -r * 0.45), c, c + Vector2(0, r * 0.95), c + Vector2(-r * 0.88, r * 0.48)])
-	var right := PackedVector2Array([c + Vector2(r * 0.88, -r * 0.45), c, c + Vector2(0, r * 0.95), c + Vector2(r * 0.88, r * 0.48)])
-	var prism := PackedVector2Array([c + Vector2(0, -r * 0.68), c + Vector2(r * 0.36, -r * 0.45), c + Vector2(0, -r * 0.22), c + Vector2(-r * 0.36, -r * 0.45)])
-	_logo_canvas.draw_colored_polygon(top, Color("#5E9E52"))
-	_logo_canvas.draw_colored_polygon(left, Color("#4A586E"))
-	_logo_canvas.draw_colored_polygon(right, Color("#C86D51"))
-	_logo_canvas.draw_colored_polygon(prism, Color("#2EC4B6"))
-
 func _process(delta: float) -> void:
 	_elapsed += delta
-	var pct := clampf(_elapsed / TOTAL_DURATION, 0.0, 1.0)
-	_logo_canvas.queue_redraw()
-	_title_lbl.modulate.a = clampf(_elapsed / 0.75, 0.0, 1.0)
-	_sub_lbl.modulate.a = clampf((_elapsed - 0.35) / 0.75, 0.0, 0.88)
+	var pct: float = clampf(_elapsed / TOTAL_DURATION, 0.0, 1.0)
+	var logo_a: float = clampf(_elapsed / 0.55, 0.0, 1.0)
+	var pulse: float = 0.92 + logo_a * 0.08 + sin(_elapsed * 3.8) * 0.015
+	_logo_frame.modulate.a = logo_a
+	_logo_frame.scale = Vector2(pulse, pulse)
+	_title_lbl.modulate.a = clampf((_elapsed - 0.15) / 0.70, 0.0, 1.0)
+	_sub_lbl.modulate.a = clampf((_elapsed - 0.40) / 0.70, 0.0, 0.88)
 	_bar_fill.size.x = 280.0 * ease(pct, 0.6)
 
 	if _elapsed >= TOTAL_DURATION:

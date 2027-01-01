@@ -1,38 +1,52 @@
 extends Node3D
 
+var _spawner: MobSpawner = null
+var _player: PlayerController = null
+
 func _ready() -> void:
 	var sky := SkyController.new()
 	add_child(sky)
 
 	var world := VoxelWorld.new()
+	world.enable_collision = true
+	world.max_chunks_per_frame = 2
 	add_child(world)
 
-	var player := PlayerController.new()
-	player.world = world
-	add_child(player)
+	_player = PlayerController.new()
+	_player.world = world
+	add_child(_player)
 
-	var loaded := false
-	if GameState.load_existing_save:
-		loaded = player.load_progress()
-
-	var spawn_center := player.global_position if loaded else Vector3(8.5, 16.0, 8.5)
-	world.preload_around(spawn_center, 2)
-	if not loaded:
-		var gy := world.get_ground_y(8.5, 8.5)
-		if gy <= float(VoxelWorld.WATER_LEVEL + 1):
-			gy = float(VoxelWorld.WATER_LEVEL + 2)
-		player.global_position = Vector3(8.5, gy + 0.4, 8.5)
-
-	world.focus_target = player
-	sky.follow_target = player
-
-	var spawner := MobSpawner.new()
-	spawner.world = world
-	spawner.sky = sky
-	spawner.player = player
-	add_child(spawner)
-	spawner.spawn_initial_ecosystem(player.global_position)
-
+	# Construir el HUD móvil inmediatamente para que los controles táctiles aparezcan al instante
 	var hud := MobileHUD.new()
 	add_child(hud)
-	hud.setup(player)
+	hud.setup(_player)
+
+	var loaded: bool = false
+	if GameState.load_existing_save:
+		loaded = _player.load_progress()
+
+	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 16.0, 8.5)
+	# Precarga ligera (radio 1 = 9 chunks) para arranque rápido sin congelar Android
+	world.preload_around(spawn_center, 1)
+	if not loaded:
+		var gy: float = world.get_ground_y(8.5, 8.5)
+		if gy <= float(VoxelWorld.WATER_LEVEL + 1):
+			gy = float(VoxelWorld.WATER_LEVEL + 2)
+		_player.global_position = Vector3(8.5, gy + 0.4, 8.5)
+
+	if _player.camera != null:
+		_player.camera.current = true
+
+	world.focus_target = _player
+	sky.follow_target = _player
+
+	_spawner = MobSpawner.new()
+	_spawner.world = world
+	_spawner.sky = sky
+	_spawner.player = _player
+	add_child(_spawner)
+	call_deferred("_spawn_ecosystem_deferred")
+
+func _spawn_ecosystem_deferred() -> void:
+	if _spawner != null and _player != null and is_instance_valid(_spawner) and is_instance_valid(_player):
+		_spawner.spawn_initial_ecosystem(_player.global_position)
