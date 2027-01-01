@@ -2,200 +2,223 @@ extends Node3D
 class_name FirstPersonHand
 
 var pivot: Node3D = null
-var pickaxe_mesh: Node3D = null
-var sword_mesh: Node3D = null
-var axe_mesh: Node3D = null
-var shield_mesh: Node3D = null
-var torch_mesh: Node3D = null
-var block_mesh: MeshInstance3D = null
-var block_mat: StandardMaterial3D = null
-var hand_light: OmniLight3D = null
-var torch_particles: CPUParticles3D = null
+var model_root: Node3D = null
+var _bob_phase: float = 0.0
+var _swing_t: float = 0.0
+var _swing_dur: float = 0.26
+var _current_item_id: int = -1
+var _torch_light: OmniLight3D = null
 
-var _pick_head_mats: Array[StandardMaterial3D] = []
-var _sword_blade_mat: StandardMaterial3D = null
-var _axe_head_mat: StandardMaterial3D = null
-
-var bob_phase: float = 0.0
-var swing_t: float = 0.0
-var active_light_range: float = 0.0
-var _base_pos := Vector3(0.42, -0.34, -0.58)
-var _time: float = 0.0
+const BASE_POS := Vector3(0.42, -0.34, -0.58)
 
 func _ready() -> void:
 	pivot = Node3D.new()
-	pivot.position = _base_pos
+	pivot.position = BASE_POS
 	add_child(pivot)
 
-	# 1. Pico 3D (con tintado por tier)
-	pickaxe_mesh = Node3D.new()
-	_add_box(pickaxe_mesh, Vector3(0.05, 0.42, 0.05), Vector3(0.0, 0.05, 0.0), Color("#7A462B"))
-	var ph1: MeshInstance3D = _add_box(pickaxe_mesh, Vector3(0.32, 0.06, 0.06), Vector3(0.0, 0.24, 0.0), Color("#8C9AB0"))
-	var ph2: MeshInstance3D = _add_box(pickaxe_mesh, Vector3(0.06, 0.10, 0.06), Vector3(-0.15, 0.20, 0.0), Color("#6E7B8E"))
-	var ph3: MeshInstance3D = _add_box(pickaxe_mesh, Vector3(0.06, 0.10, 0.06), Vector3(0.15, 0.20, 0.0), Color("#6E7B8E"))
-	_pick_head_mats.append(ph1.material_override as StandardMaterial3D)
-	_pick_head_mats.append(ph2.material_override as StandardMaterial3D)
-	_pick_head_mats.append(ph3.material_override as StandardMaterial3D)
-	pickaxe_mesh.rotation_degrees = Vector3(-18.0, -22.0, 8.0)
-	pivot.add_child(pickaxe_mesh)
+	model_root = Node3D.new()
+	pivot.add_child(model_root)
 
-	# 2. Espada 3D (con tintado por tier)
-	sword_mesh = Node3D.new()
-	_add_box(sword_mesh, Vector3(0.045, 0.16, 0.045), Vector3(0.0, -0.06, 0.0), Color("#6A4024"))
-	_add_box(sword_mesh, Vector3(0.18, 0.04, 0.05), Vector3(0.0, 0.03, 0.0), Color("#F4B942"))
-	var sb: MeshInstance3D = _add_box(sword_mesh, Vector3(0.075, 0.44, 0.03), Vector3(0.0, 0.27, 0.0), Color("#A8B6CC"))
-	_sword_blade_mat = sb.material_override as StandardMaterial3D
-	sword_mesh.rotation_degrees = Vector3(-22.0, -18.0, 10.0)
-	pivot.add_child(sword_mesh)
+	set_held_item(0)
 
-	# 3. Hacha 3D (con tintado por tier)
-	axe_mesh = Node3D.new()
-	_add_box(axe_mesh, Vector3(0.05, 0.44, 0.05), Vector3(0.0, 0.04, 0.0), Color("#7A462B"))
-	var ah: MeshInstance3D = _add_box(axe_mesh, Vector3(0.16, 0.18, 0.055), Vector3(-0.09, 0.22, 0.0), Color("#8C9AB0"))
-	_axe_head_mat = ah.material_override as StandardMaterial3D
-	axe_mesh.rotation_degrees = Vector3(-16.0, -24.0, 8.0)
-	pivot.add_child(axe_mesh)
+func trigger_swing() -> void:
+	_swing_t = _swing_dur
 
-	# 4. Escudo 3D (madera reforzada + hierro)
-	shield_mesh = Node3D.new()
-	_add_box(shield_mesh, Vector3(0.30, 0.42, 0.05), Vector3(-0.08, 0.02, 0.04), Color("#8B5A2B"))
-	_add_box(shield_mesh, Vector3(0.34, 0.06, 0.06), Vector3(-0.08, 0.21, 0.04), Color("#9BA7B8"))
-	_add_box(shield_mesh, Vector3(0.34, 0.06, 0.06), Vector3(-0.08, -0.17, 0.04), Color("#9BA7B8"))
-	_add_box(shield_mesh, Vector3(0.10, 0.10, 0.07), Vector3(-0.08, 0.02, 0.05), Color("#F4B942"))
-	shield_mesh.rotation_degrees = Vector3(-6.0, -28.0, 4.0)
-	pivot.add_child(shield_mesh)
+func update_hand(delta: float, horiz_speed: float, on_floor: bool) -> void:
+	if pivot == null:
+		return
+	var moving: bool = horiz_speed > 0.25 and on_floor
+	if moving:
+		_bob_phase += delta * clampf(horiz_speed * 2.1, 4.5, 11.0)
+	else:
+		_bob_phase += delta * 1.45
 
-	# 5. Antorcha / Linterna 3D + Partículas + OmniLight3D real
-	torch_mesh = Node3D.new()
-	_add_box(torch_mesh, Vector3(0.065, 0.36, 0.065), Vector3(0.0, 0.02, 0.0), Color("#7A462B"))
-	var flame: MeshInstance3D = _add_box(torch_mesh, Vector3(0.085, 0.10, 0.085), Vector3(0.0, 0.23, 0.0), Color("#F4B942"), true)
-	flame.name = "FlameMesh"
-	torch_mesh.rotation_degrees = Vector3(-12.0, -10.0, 10.0)
-	pivot.add_child(torch_mesh)
+	# Balanceo orgánico al caminar + respiración sutil en reposo
+	var bob_x: float = cos(_bob_phase) * (0.032 if moving else 0.005)
+	var bob_y: float = absf(sin(_bob_phase)) * (-0.028 if moving else -0.005)
+	var bob_roll: float = cos(_bob_phase) * (0.045 if moving else 0.008)
 
-	torch_particles = CPUParticles3D.new()
-	torch_particles.position = Vector3(0.0, 0.28, 0.0)
-	torch_particles.amount = 10
-	torch_particles.lifetime = 0.55
-	torch_particles.direction = Vector3(0.0, 1.0, 0.0)
-	torch_particles.spread = 22.0
-	torch_particles.initial_velocity_min = 0.35
-	torch_particles.initial_velocity_max = 0.7
-	torch_particles.gravity = Vector3(0.0, 0.2, 0.0)
-	var pmesh := BoxMesh.new()
-	pmesh.size = Vector3(0.025, 0.025, 0.025)
-	var pmat := StandardMaterial3D.new()
-	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat.albedo_color = Color("#FFD466")
-	pmesh.material = pmat
-	torch_particles.mesh = pmesh
-	torch_mesh.add_child(torch_particles)
+	# Golpeo / minado con peso real (retroceso breve -> impacto seco -> recuperación)
+	var swing_pitch: float = 0.0
+	var swing_yaw: float = 0.0
+	var swing_roll: float = 0.0
+	var swing_z: float = 0.0
+	var swing_y: float = 0.0
+	if _swing_t > 0.0:
+		_swing_t = maxf(0.0, _swing_t - delta)
+		var p: float = 1.0 - (_swing_t / _swing_dur)
+		var curve: float = sin(p * PI)
+		var impact: float = pow(curve, 1.35)
+		var windup: float = sin(clampf(p * 3.5, 0.0, 1.0) * PI) * 0.25 if p < 0.28 else 0.0
+		swing_pitch = windup - impact * 1.28
+		swing_yaw = impact * 0.42
+		swing_roll = -impact * 0.34
+		swing_z = -impact * 0.19
+		swing_y = -impact * 0.09
 
-	hand_light = OmniLight3D.new()
-	hand_light.position = Vector3(0.0, 0.3, -0.1)
-	hand_light.shadow_enabled = false
-	hand_light.omni_attenuation = 1.35
-	pivot.add_child(hand_light)
+	var target_pos := BASE_POS + Vector3(bob_x, bob_y + swing_y, swing_z)
+	pivot.position = pivot.position.lerp(target_pos, minf(1.0, delta * 22.0))
+	pivot.rotation.x = lerpf(pivot.rotation.x, swing_pitch, minf(1.0, delta * 26.0))
+	pivot.rotation.y = lerpf(pivot.rotation.y, swing_yaw, minf(1.0, delta * 26.0))
+	pivot.rotation.z = lerpf(pivot.rotation.z, bob_roll + swing_roll, minf(1.0, delta * 22.0))
 
-	# 6. Bloque / Ítem 3D en mano texturizado
-	block_mesh = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.22, 0.22, 0.22)
-	block_mesh.mesh = bm
-	block_mat = StandardMaterial3D.new()
-	block_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	block_mat.roughness = 0.85
-	block_mesh.material_override = block_mat
-	block_mesh.rotation_degrees = Vector3(12.0, 28.0, -8.0)
-	pivot.add_child(block_mesh)
+func set_held_item(item_id: int) -> void:
+	if item_id == _current_item_id and model_root != null and model_root.get_child_count() > 0:
+		return
+	_current_item_id = item_id
+	if model_root == null:
+		return
+	for ch in model_root.get_children():
+		ch.queue_free()
+	_torch_light = null
 
-	set_held_item("pickaxe", 71)
+	if item_id <= 0:
+		_build_bare_hand()
+	elif item_id >= 60 and item_id <= 68:
+		_build_sword(item_id - 60)
+	elif item_id >= 70 and item_id <= 78:
+		_build_pickaxe(item_id - 70)
+	elif item_id >= 80 and item_id <= 89 and item_id != 88:
+		var axe_tier: int = 8 if item_id == 89 else (item_id - 80)
+		_build_axe(axe_tier)
+	elif item_id >= 110 and item_id <= 115:
+		var sh_tiers: Array[int] = [0, 1, 3, 4, 5, 6]
+		_build_shovel(sh_tiers[item_id - 110])
+	elif item_id == 126:
+		_build_bow()
+	elif item_id == 88:
+		_build_shield()
+	elif item_id == 55 or item_id == 56 or item_id == 94:
+		_build_torch(item_id == 56, item_id == 94)
+	elif item_id == 147:
+		_build_prism_core()
+	elif item_id >= 1 and item_id <= 22 or item_id >= 90 and item_id <= 109:
+		_build_block_in_hand(item_id)
+	else:
+		_build_item_slab(TexFactory.get_item_color(item_id))
 
-func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, col: Color, unshaded: bool = false) -> MeshInstance3D:
+func _add_box(sz: Vector3, pos: Vector3, col: Color, rot_deg: Vector3 = Vector3.ZERO, emissive: bool = false, metallic: float = 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
 	mi.position = pos
+	mi.rotation_degrees = rot_deg
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
-	if unshaded:
+	mat.metallic = metallic
+	mat.roughness = 0.32 if metallic > 0.3 else 0.72
+	if emissive:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = mat
-	parent.add_child(mi)
+	model_root.add_child(mi)
 	return mi
 
-func set_held_item(kind: String, item_id: int) -> void:
-	if pickaxe_mesh == null:
-		return
-	pickaxe_mesh.visible = (kind == "pickaxe")
-	sword_mesh.visible = (kind == "sword")
-	axe_mesh.visible = (kind == "axe")
-	shield_mesh.visible = (kind == "shield")
-	torch_mesh.visible = (kind == "torch" or kind == "lantern")
-	block_mesh.visible = (kind == "block" or kind == "food" or kind == "prism" or kind == "item")
+func _build_bare_hand() -> void:
+	_add_box(Vector3(0.11, 0.11, 0.32), Vector3(0.02, -0.02, 0.05), Color("#E0AF88"), Vector3(-16, -24, 12))
+	_add_box(Vector3(0.125, 0.125, 0.12), Vector3(0.05, -0.04, 0.21), Color("#2D6886"), Vector3(-16, -24, 12))
 
-	if kind == "pickaxe":
-		var tier: int = clampi(item_id - 70, 0, 6)
-		var tc: Color = TexFactory.get_tier_color(tier)
-		for m: StandardMaterial3D in _pick_head_mats:
-			m.albedo_color = tc
-	elif kind == "sword":
-		var tier_s: int = clampi(item_id - 60, 0, 6)
-		if _sword_blade_mat != null:
-			_sword_blade_mat.albedo_color = TexFactory.get_tier_color(tier_s)
-	elif kind == "axe":
-		var tier_a: int = clampi(item_id - 80, 0, 6)
-		if _axe_head_mat != null:
-			_axe_head_mat.albedo_color = TexFactory.get_tier_color(tier_a)
+func _build_sword(tier: int) -> void:
+	var col: Color = TexFactory.get_tier_color(tier)
+	var is_prism: bool = (tier >= 8)
+	var met: float = 0.65 if tier >= 2 else 0.08
+	# Empuñadura envuelta en cuero + pomo dorado
+	_add_box(Vector3(0.044, 0.15, 0.044), Vector3(0.0, -0.14, 0.0), Color("#5E3A20"), Vector3(-14, -18, 8))
+	_add_box(Vector3(0.064, 0.048, 0.064), Vector3(0.0, -0.22, 0.02), Color("#E8B93C"), Vector3(-14, -18, 8), false, 0.55)
+	# Guarda cruzada esculpida
+	_add_box(Vector3(0.20, 0.044, 0.056), Vector3(0.0, -0.05, -0.02), col.darkened(0.22), Vector3(-14, -18, 8), is_prism, met)
+	_add_box(Vector3(0.058, 0.058, 0.064), Vector3(0.0, -0.05, -0.02), Color("#F6C945"), Vector3(-14, -18, 8), is_prism, 0.6)
+	# Hoja biselada con nervio central
+	_add_box(Vector3(0.078, 0.42, 0.024), Vector3(0.0, 0.18, -0.07), col, Vector3(-14, -18, 8), is_prism, met)
+	_add_box(Vector3(0.030, 0.38, 0.032), Vector3(0.0, 0.17, -0.07), col.lightened(0.22), Vector3(-14, -18, 8), is_prism, met)
+	_add_box(Vector3(0.048, 0.09, 0.020), Vector3(0.0, 0.42, -0.13), col.lightened(0.18), Vector3(-14, -18, 8), is_prism, met)
 
-	if kind == "torch":
-		hand_light.visible = true
-		hand_light.light_color = Color("#FFAE42")
-		hand_light.omni_range = 13.0
-		hand_light.light_energy = 2.1
-		active_light_range = 13.0
-		torch_particles.emitting = true
-	elif kind == "lantern" or kind == "prism":
-		hand_light.visible = true
-		hand_light.light_color = Color("#34E2D8")
-		hand_light.omni_range = 15.0 if kind == "lantern" else 11.0
-		hand_light.light_energy = 2.2 if kind == "lantern" else 1.7
-		active_light_range = hand_light.omni_range
-		torch_particles.emitting = (kind == "lantern")
+func _build_pickaxe(tier: int) -> void:
+	var col: Color = TexFactory.get_tier_color(tier)
+	var is_prism: bool = (tier >= 8)
+	var met: float = 0.65 if tier >= 2 else 0.08
+	# Mango de madera reforzado + cuello de unión
+	_add_box(Vector3(0.044, 0.48, 0.044), Vector3(0.0, 0.02, 0.0), Color("#7D5230"), Vector3(-18, -22, 10))
+	_add_box(Vector3(0.064, 0.072, 0.064), Vector3(0.0, 0.22, -0.06), Color("#463222"), Vector3(-18, -22, 10))
+	# Cabeza arqueada de doble punta
+	_add_box(Vector3(0.052, 0.072, 0.24), Vector3(0.0, 0.24, -0.07), col, Vector3(-18, -22, 10), is_prism, met)
+	_add_box(Vector3(0.042, 0.058, 0.13), Vector3(0.02, 0.20, -0.21), col.lightened(0.14), Vector3(12, -22, 10), is_prism, met)
+	_add_box(Vector3(0.042, 0.058, 0.13), Vector3(-0.02, 0.21, 0.08), col.darkened(0.12), Vector3(-42, -22, 10), is_prism, met)
+
+func _build_axe(tier: int) -> void:
+	var col: Color = TexFactory.get_tier_color(tier)
+	var is_prism: bool = (tier >= 8)
+	var met: float = 0.65 if tier >= 2 else 0.08
+	_add_box(Vector3(0.044, 0.46, 0.044), Vector3(0.0, 0.02, 0.0), Color("#7D5230"), Vector3(-18, -22, 10))
+	_add_box(Vector3(0.062, 0.07, 0.062), Vector3(0.0, 0.20, -0.05), Color("#463222"), Vector3(-18, -22, 10))
+	_add_box(Vector3(0.048, 0.16, 0.14), Vector3(0.0, 0.21, -0.14), col, Vector3(-18, -22, 10), is_prism, met)
+	_add_box(Vector3(0.028, 0.20, 0.06), Vector3(0.0, 0.21, -0.22), col.lightened(0.20), Vector3(-18, -22, 10), is_prism, met)
+
+func _build_shovel(tier: int) -> void:
+	var col: Color = TexFactory.get_tier_color(tier)
+	var met: float = 0.60 if tier >= 2 else 0.08
+	_add_box(Vector3(0.042, 0.46, 0.042), Vector3(0.0, -0.02, 0.0), Color("#7D5230"), Vector3(-18, -20, 8))
+	_add_box(Vector3(0.13, 0.16, 0.028), Vector3(0.0, 0.25, -0.08), col, Vector3(-18, -20, 8), false, met)
+	_add_box(Vector3(0.09, 0.06, 0.024), Vector3(0.0, 0.34, -0.11), col.lightened(0.16), Vector3(-18, -20, 8), false, met)
+
+func _build_bow() -> void:
+	_add_box(Vector3(0.042, 0.32, 0.048), Vector3(0.0, 0.05, -0.05), Color("#8A562C"), Vector3(-10, -25, 0))
+	_add_box(Vector3(0.036, 0.16, 0.042), Vector3(0.0, 0.24, -0.01), Color("#6E4220"), Vector3(24, -25, 0))
+	_add_box(Vector3(0.036, 0.16, 0.042), Vector3(0.0, -0.14, -0.01), Color("#6E4220"), Vector3(-44, -25, 0))
+	_add_box(Vector3(0.012, 0.50, 0.012), Vector3(0.0, 0.05, 0.06), Color("#E6E0D4"), Vector3(-10, -25, 0))
+
+func _build_shield() -> void:
+	_add_box(Vector3(0.28, 0.36, 0.042), Vector3(-0.04, 0.0, -0.02), Color("#7A5230"), Vector3(-8, -32, 5))
+	_add_box(Vector3(0.31, 0.042, 0.052), Vector3(-0.04, 0.16, -0.02), Color("#C4CEDB"), Vector3(-8, -32, 5), false, 0.55)
+	_add_box(Vector3(0.31, 0.042, 0.052), Vector3(-0.04, -0.16, -0.02), Color("#C4CEDB"), Vector3(-8, -32, 5), false, 0.55)
+	_add_box(Vector3(0.10, 0.10, 0.064), Vector3(-0.04, 0.0, -0.03), Color("#F2C244"), Vector3(-8, -32, 5), false, 0.65)
+
+func _build_torch(is_prism: bool, is_lantern: bool = false) -> void:
+	if is_lantern:
+		_add_box(Vector3(0.16, 0.03, 0.16), Vector3(0.0, 0.22, -0.04), Color("#3A404C"), Vector3(-10, -18, 4), false, 0.5)
+		_add_box(Vector3(0.16, 0.03, 0.16), Vector3(0.0, 0.00, -0.04), Color("#3A404C"), Vector3(-10, -18, 4), false, 0.5)
+		_add_box(Vector3(0.12, 0.19, 0.12), Vector3(0.0, 0.11, -0.04), Color("#FFE278"), Vector3(-10, -18, 4), true)
 	else:
-		hand_light.visible = false
-		active_light_range = 0.0
-		torch_particles.emitting = false
+		_add_box(Vector3(0.058, 0.34, 0.058), Vector3(0.0, 0.02, 0.0), Color("#7A4F2C"), Vector3(-12, -16, 6))
+		var flame_col: Color = Color("#46FFF5") if is_prism else Color("#FFCC44")
+		var tip_col: Color = Color("#D8FFFF") if is_prism else Color("#FFF4AA")
+		_add_box(Vector3(0.082, 0.10, 0.082), Vector3(0.0, 0.21, -0.03), flame_col, Vector3(-12, -16, 6), true)
+		_add_box(Vector3(0.052, 0.07, 0.052), Vector3(0.0, 0.28, -0.04), tip_col, Vector3(-12, -16, 6), true)
+	_torch_light = OmniLight3D.new()
+	_torch_light.light_color = Color("#48F8EC") if is_prism else Color("#FFBD58")
+	_torch_light.light_energy = 2.6 if is_prism else 2.2
+	_torch_light.omni_range = 13.0 if is_prism else 10.5
+	_torch_light.shadow_enabled = false
+	_torch_light.position = Vector3(0.0, 0.26, -0.08)
+	model_root.add_child(_torch_light)
 
-	if block_mesh.visible:
-		block_mat.albedo_texture = TexFactory.get_item_icon(item_id)
-		block_mat.albedo_color = Color.WHITE
-		if kind == "food" or kind == "item":
-			block_mesh.scale = Vector3(0.85, 0.85, 0.25)
-			block_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			block_mat.alpha_scissor_threshold = 0.4
-		else:
-			block_mesh.scale = Vector3.ONE
-			block_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+func _build_prism_core() -> void:
+	_add_box(Vector3(0.16, 0.16, 0.16), Vector3(0.0, 0.06, -0.02), Color("#46FFF4"), Vector3(32, 42, 18), true)
+	_add_box(Vector3(0.20, 0.06, 0.20), Vector3(0.0, 0.06, -0.02), Color("#9A4DFF"), Vector3(32, 42, 18), true)
+	_torch_light = OmniLight3D.new()
+	_torch_light.light_color = Color("#48F8EC")
+	_torch_light.light_energy = 2.4
+	_torch_light.omni_range = 11.0
+	_torch_light.shadow_enabled = false
+	_torch_light.position = Vector3(0.0, 0.08, -0.05)
+	model_root.add_child(_torch_light)
 
-func trigger_swing() -> void:
-	swing_t = 1.0
+func _build_block_in_hand(item_id: int) -> void:
+	var blk_id: int = item_id
+	if item_id >= 90 and item_id <= 96:
+		blk_id = VoxelWorld.B.CRAFT_TABLE + (item_id - 90)
+	elif item_id == 109:
+		blk_id = VoxelWorld.B.BOOKSHELF
+	if VoxelWorld.BLOCK_INFO.has(blk_id):
+		var mi := MeshInstance3D.new()
+		mi.mesh = TexFactory.get_drop_block_mesh(blk_id)
+		mi.material_override = TexFactory.get_shared_atlas_material()
+		mi.scale = Vector3(0.92, 0.92, 0.92)
+		mi.position = Vector3(0.0, 0.0, 0.0)
+		mi.rotation_degrees = Vector3(14, -34, 6)
+		model_root.add_child(mi)
+	else:
+		_add_box(Vector3(0.21, 0.21, 0.21), Vector3(0.0, 0.0, 0.0), TexFactory.get_item_color(item_id), Vector3(14, -34, 6))
 
-func update_hand(delta: float, move_speed: float, on_floor: bool) -> void:
-	if pivot == null:
-		return
-	_time += delta
-	if on_floor and move_speed > 0.3:
-		bob_phase += delta * move_speed * 2.1
-	swing_t = maxf(0.0, swing_t - delta * 5.2)
-
-	var bob_x: float = cos(bob_phase) * 0.025
-	var bob_y: float = absf(sin(bob_phase)) * 0.032
-	var swing_sin: float = sin(swing_t * PI)
-
-	pivot.position = _base_pos + Vector3(bob_x, -bob_y - swing_sin * 0.08, -swing_sin * 0.14)
-	pivot.rotation_degrees = Vector3(-swing_sin * 42.0, swing_sin * 16.0, 0.0)
-
-	if hand_light != null and hand_light.visible and active_light_range < 14.0:
-		hand_light.light_energy = 2.0 + sin(_time * 11.0) * 0.14 + cos(_time * 17.0) * 0.06
+func _build_item_slab(col: Color) -> void:
+	_add_box(Vector3(0.18, 0.14, 0.05), Vector3(0.0, 0.02, 0.0), col, Vector3(10, -28, 6))

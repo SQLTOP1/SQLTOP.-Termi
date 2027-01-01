@@ -31,6 +31,7 @@ const SMELT_RECIPES := [
 	{ "mat1": 39, "mat2": 0,  "out": 48, "qty": 1, "label": "Lingote de Titanio (Ti)",   "formula": "Ti bruto + Combustible" },
 	{ "mat1": 40, "mat2": 0,  "out": 49, "qty": 1, "label": "Celda de Litio (Li)",       "formula": "Li bruto + Combustible" },
 	{ "mat1": 23, "mat2": 0,  "out": 26, "qty": 1, "label": "Carne Asada",               "formula": "Carne Cruda + Combustible" },
+	{ "mat1": 7,  "mat2": 0,  "out": 53, "qty": 1, "label": "Vidrio Transparente",       "formula": "Arena + Combustible" },
 	# Aleaciones químicas realistas
 	{ "mat1": 42, "mat2": 43, "out": 50, "qty": 2, "label": "Aleación: Bronce (Cu+Sn)",  "formula": "Cu + Sn + Combustible" },
 	{ "mat1": 41, "mat2": 30, "out": 51, "qty": 1, "label": "Aleación: Acero (Fe+C)",    "formula": "Fe + C + Combustible" },

@@ -2,6 +2,7 @@ extends CharacterBody3D
 class_name PlayerController
 
 signal vitals_changed(hp: float, hunger: float)
+signal rpg_changed(level: int, xp: int, xp_need: int)
 signal inventory_changed()
 signal notify_corner(msg: String)
 signal mining_progress(pct: float)
@@ -32,11 +33,17 @@ var move_vec: Vector2 = Vector2.ZERO
 var is_crouching: bool = false
 var is_flying: bool = false
 var is_in_water: bool = false
+var _was_in_water: bool = false
 var fly_up_held: bool = false
 var fly_down_held: bool = false
 var slab_mode: bool = false
 var hp: float = 100.0
+var max_hp: float = 100.0
 var hunger: float = 100.0
+var rpg_level: int = 1
+var rpg_xp: int = 0
+var saved_tomate_pos: Vector3 = Vector3.ZERO
+var saved_tomate_sitting: bool = false
 var respawn_pos := Vector3(8.5, 34.0, 8.5)
 var mission_step: int = 0
 
@@ -113,6 +120,32 @@ func _ready() -> void:
 	add_child(highlight_wire)
 
 	_sync_hand_visual()
+
+func get_xp_needed() -> int:
+	return rpg_level * 100
+
+func get_rpg_mine_mult() -> float:
+	return 1.0 + float(rpg_level - 1) * 0.06
+
+func get_rpg_dmg_bonus() -> float:
+	return float(rpg_level - 1) * 1.5
+
+func add_xp(amt: int) -> void:
+	if amt <= 0 or GameState.creative_mode:
+		return
+	rpg_xp += amt
+	var leveled: bool = false
+	while rpg_xp >= get_xp_needed():
+		rpg_xp -= get_xp_needed()
+		rpg_level += 1
+		max_hp = 100.0 + float(rpg_level - 1) * 10.0
+		hp = max_hp
+		leveled = true
+	emit_signal("rpg_changed", rpg_level, rpg_xp, get_xp_needed())
+	if leveled:
+		GameState.play_sfx("craft")
+		emit_signal("vitals_changed", hp, hunger)
+		emit_signal("notify_corner", "¡Nivel %d alcanzado! +Vida, +Minado y +Daño" % rpg_level)
 
 func _init_default_inventory() -> void:
 	inventory.clear()
@@ -222,11 +255,11 @@ func _sync_hand_visual() -> void:
 		fp_hand.set_held_item("none", 0)
 		return
 	var id: int = int(it.get("id", 0))
-	if id >= 70 and id <= 76:
+	if id >= 70 and id <= 78:
 		fp_hand.set_held_item("pickaxe", id)
-	elif id >= 60 and id <= 66:
+	elif id >= 60 and id <= 68:
 		fp_hand.set_held_item("sword", id)
-	elif id >= 80 and id <= 86:
+	elif (id >= 80 and id <= 87) or id == 89:
 		fp_hand.set_held_item("axe", id)
 	elif id == 88:
 		fp_hand.set_held_item("shield", id)
@@ -236,7 +269,7 @@ func _sync_hand_visual() -> void:
 		fp_hand.set_held_item("lantern", id)
 	elif id == 8:
 		fp_hand.set_held_item("prism", id)
-	elif id == 23 or id == 26:
+	elif id == 23 or id == 26 or id == 146:
 		fp_hand.set_held_item("food", id)
 	elif id >= 24 and id <= 54:
 		fp_hand.set_held_item("item", id)
@@ -256,26 +289,35 @@ func trigger_jump() -> void:
 		GameState.play_sfx("jump")
 
 func _get_sword_damage(item_id: int) -> float:
-	if item_id >= 60 and item_id <= 66:
-		var tier: int = item_id - 60
-		var dmgs: Array[float] = [26.0, 36.0, 44.0, 54.0, 66.0, 80.0, 98.0]
-		return dmgs[clampi(tier, 0, 6)]
-	if item_id >= 80 and item_id <= 86:
-		return 24.0 + float(item_id - 80) * 6.0
-	if item_id >= 70 and item_id <= 76:
+	if item_id >= 60 and item_id <= 68:
+		var dmgs: Array[float] = [26.0, 36.0, 44.0, 54.0, 66.0, 80.0, 98.0, 62.0, 118.0]
+		return dmgs[clampi(item_id - 60, 0, 8)]
+	if item_id == 126:
+		return 48.0 # Arco de Caza
+	if (item_id >= 80 and item_id <= 87) or item_id == 89:
+		var idx: int = 8 if item_id == 89 else (item_id - 80)
+		return 24.0 + float(idx) * 6.5
+	if item_id >= 70 and item_id <= 78:
 		return 20.0 + float(item_id - 70) * 4.0
 	return 14.0
 
 func _get_pick_speed(item_id: int) -> float:
-	if item_id >= 70 and item_id <= 76:
-		var speeds: Array[float] = [1.5, 2.0, 2.5, 3.1, 3.8, 4.6, 5.8]
-		return speeds[clampi(item_id - 70, 0, 6)]
+	if item_id >= 70 and item_id <= 78:
+		var speeds: Array[float] = [1.5, 2.1, 2.6, 3.2, 3.9, 4.7, 5.8, 4.4, 6.8]
+		return speeds[clampi(item_id - 70, 0, 8)]
 	return 1.0
 
 func _get_axe_speed(item_id: int) -> float:
-	if item_id >= 80 and item_id <= 86:
-		var speeds: Array[float] = [2.6, 3.2, 3.6, 4.2, 4.8, 5.5, 6.5]
-		return speeds[clampi(item_id - 80, 0, 6)]
+	if (item_id >= 80 and item_id <= 87) or item_id == 89:
+		var speeds: Array[float] = [2.6, 3.2, 3.6, 4.2, 4.8, 5.5, 6.5, 5.2, 7.2]
+		var idx: int = 8 if item_id == 89 else (item_id - 80)
+		return speeds[clampi(idx, 0, 8)]
+	return 1.0
+
+func _get_shovel_speed(item_id: int) -> float:
+	if item_id >= 110 and item_id <= 115:
+		var speeds: Array[float] = [2.0, 2.6, 3.2, 3.9, 4.6, 5.5]
+		return speeds[clampi(item_id - 110, 0, 5)]
 	return 1.0
 
 func _get_pick_tier(item_id: int) -> int:
@@ -283,11 +325,23 @@ func _get_pick_tier(item_id: int) -> int:
 		return 1 # Madera
 	if item_id >= 71 and item_id <= 73:
 		return 2 # Piedra / Cobre / Bronce
-	if item_id == 74:
-		return 3 # Hierro
-	if item_id == 75 or item_id == 76:
-		return 4 # Acero / Titanio
+	if item_id == 74 or item_id == 77:
+		return 3 # Hierro / Oro
+	if item_id == 75 or item_id == 76 or item_id == 78:
+		return 4 # Acero / Titanio / Prisma
 	return 0
+
+func _get_armor_reduction() -> float:
+	var red: float = 0.0
+	for it in inventory:
+		var id: int = int(it.get("id", 0))
+		if int(it.get("count", 0)) <= 0:
+			continue
+		if id >= 130 and id <= 133: red += 0.06
+		elif id >= 134 and id <= 137: red += 0.11
+		elif id >= 138 and id <= 141: red += 0.14
+		elif id >= 142 and id <= 145: red += 0.17
+	return minf(0.68, red)
 
 func _tier_name(tier: int) -> String:
 	match tier:
@@ -302,7 +356,7 @@ func start_mine_or_attack() -> void:
 		return
 	var sel_id: int = int(inventory[selected_slot].get("id", 0))
 	var sel_cnt: int = int(inventory[selected_slot].get("count", 0))
-	var extra_reach: float = float(sel_id - 60) * 0.22 if (sel_id >= 60 and sel_id <= 66) else 0.0
+	var extra_reach: float = 12.0 if (sel_id == 126 and count_item(127) > 0) else (float(sel_id - 60) * 0.22 if (sel_id >= 60 and sel_id <= 68) else 0.0)
 	ray.target_position = Vector3(0.0, 0.0, -(5.6 + extra_reach))
 	ray.force_raycast_update()
 	if ray.is_colliding():
@@ -311,6 +365,8 @@ func start_mine_or_attack() -> void:
 			var dmg: float = _get_sword_damage(sel_id) if (sel_cnt > 0 or GameState.creative_mode) else 14.0
 			var push: Vector3 = -camera.global_transform.basis.z
 			push.y = 0.0
+			if sel_id == 126 and count_item(127) > 0:
+				consume_item(127, 1)
 			col.call("take_damage", dmg, push.normalized())
 			if fp_hand != null:
 				fp_hand.trigger_swing()
@@ -345,6 +401,12 @@ func _item_to_block_id(item_id: int) -> int:
 		return VoxelWorld.B.CHAIR
 	if item_id == 96:
 		return VoxelWorld.B.TABLE
+	if item_id == 109:
+		return VoxelWorld.B.BOOKSHELF
+	if item_id in [97, 98, 99, 100, 101]:
+		return VoxelWorld.B.PLANKS
+	if item_id in [102, 103, 104, 105, 106, 107, 108]:
+		return VoxelWorld.B.BRICK
 	return 0
 
 func _block_to_drop_id(bid: int) -> int:
@@ -370,6 +432,8 @@ func _block_to_drop_id(bid: int) -> int:
 		return 96
 	if bid == VoxelWorld.B.GLASS:
 		return 53
+	if bid == VoxelWorld.B.BOOKSHELF:
+		return 109
 	if bid == VoxelWorld.B.PATH:
 		return VoxelWorld.B.STONE
 	return bid
@@ -403,6 +467,10 @@ func trigger_place_or_use() -> void:
 					GameState.play_sfx("pop")
 					emit_signal("open_trade")
 					return
+				elif vm.mob_type == "orange_cat":
+					var now_sit: bool = vm.toggle_sit()
+					emit_signal("notify_corner", "Tomate se queda esperando aquí" if now_sit else "Tomate vuelve a seguirte")
+					return
 			else:
 				var pt_c: Vector3 = ray.get_collision_point()
 				var n_c: Vector3 = ray.get_collision_normal()
@@ -423,7 +491,7 @@ func trigger_place_or_use() -> void:
 					return
 				elif hit_bid == VoxelWorld.B.BED:
 					respawn_pos = Vector3(float(hit_cell.x) + 0.5, float(hit_cell.y) + 1.0, float(hit_cell.z) + 0.5)
-					hp = minf(100.0, hp + 30.0)
+					hp = minf(max_hp, hp + 30.0)
 					emit_signal("vitals_changed", hp, hunger)
 					GameState.play_sfx("sleep")
 					if sky_ref != null and sky_ref.is_night():
@@ -449,12 +517,12 @@ func trigger_place_or_use() -> void:
 		return
 
 	# 2. Comer Carne Cruda (23) o Carne Asada (26)
-	if id == 23 or id == 26:
-		if hunger < 99.0 or hp < 99.0:
+	if id == 23 or id == 26 or id == 146:
+		if hunger < 99.0 or hp < max_hp - 1.0:
 			if not GameState.creative_mode:
 				it["count"] = cnt - 1
-			hunger = minf(100.0, hunger + (48.0 if id == 26 else 22.0))
-			hp = minf(100.0, hp + (36.0 if id == 26 else 12.0))
+			hunger = minf(100.0, hunger + (48.0 if id == 26 else (38.0 if id == 146 else 22.0)))
+			hp = minf(max_hp, hp + (36.0 if id == 26 else (24.0 if id == 146 else 12.0)))
 			GameState.play_sfx("eat")
 			emit_signal("vitals_changed", hp, hunger)
 			emit_signal("inventory_changed")
@@ -574,7 +642,8 @@ func take_player_damage(amt: float, knock: Vector3 = Vector3.ZERO) -> void:
 			has_shield = true
 			break
 	if has_shield:
-		final_amt *= 0.45
+		final_amt *= 0.48
+	final_amt *= (1.0 - _get_armor_reduction())
 	hp = maxf(0.0, hp - final_amt)
 	velocity.x += knock.x * 5.0
 	velocity.z += knock.z * 5.0
@@ -582,7 +651,7 @@ func take_player_damage(amt: float, knock: Vector3 = Vector3.ZERO) -> void:
 	GameState.play_sfx("hit")
 	emit_signal("vitals_changed", hp, hunger)
 	if hp <= 0.0:
-		hp = 100.0
+		hp = max_hp
 		hunger = 80.0
 		global_position = respawn_pos
 		velocity = Vector3.ZERO
@@ -611,9 +680,19 @@ func _physics_process(delta: float) -> void:
 	var target_eye: float = 1.24 if is_crouching else 1.54
 	head.position.y = lerpf(head.position.y, target_eye, minf(1.0, delta * 12.0))
 
-	# Detectar natación en agua
-	var water_y: float = float(VoxelWorld.WATER_LEVEL) + 0.65
-	is_in_water = (not is_flying) and (global_position.y < water_y)
+	# Detectar natación SOLO en agua real de superficie (nunca en túneles subterráneos secos)
+	is_in_water = false
+	if not is_flying and world != null:
+		var feet_c := Vector3i(floori(global_position.x), floori(global_position.y + 0.25), floori(global_position.z))
+		var waist_c := Vector3i(floori(global_position.x), floori(global_position.y + 0.95), floori(global_position.z))
+		is_in_water = world.is_water_at(feet_c) or world.is_water_at(waist_c)
+	if is_in_water and not _was_in_water:
+		GameState.play_sfx("splash")
+	_was_in_water = is_in_water
+	# Red de seguridad sobre Bedrock (imposible caer al vacío)
+	if global_position.y < 2.1:
+		global_position.y = 2.2
+		velocity.y = maxf(0.0, velocity.y)
 
 	if is_flying:
 		var vy: float = 0.0
@@ -663,11 +742,14 @@ func _physics_process(delta: float) -> void:
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = 0.55 if is_in_water else (0.42 if not is_crouching else 0.60)
-			GameState.play_sfx("swim" if is_in_water else "step")
+			if is_in_water:
+				GameState.play_sfx("swim")
+			else:
+				GameState.play_sfx(_get_footstep_sfx())
 		if not GameState.creative_mode:
 			hunger = maxf(0.0, hunger - delta * 0.10)
-	if not GameState.creative_mode and hunger > 70.0 and hp < 100.0:
-		hp = minf(100.0, hp + delta * 1.2)
+	if not GameState.creative_mode and hunger > 70.0 and hp < max_hp:
+		hp = minf(max_hp, hp + delta * 1.2)
 
 	if fp_hand != null:
 		fp_hand.update_hand(delta, hspd, is_on_floor() or is_in_water)
@@ -675,7 +757,7 @@ func _physics_process(delta: float) -> void:
 	_update_mining(delta)
 
 	_save_timer += delta
-	if _save_timer >= 14.0:
+	if _save_timer >= 60.0:
 		_save_timer = 0.0
 		emit_signal("vitals_changed", hp, hunger)
 		save_progress(true)
@@ -714,7 +796,11 @@ func _update_mining(delta: float) -> void:
 	var cell := Vector3i(floori(pt.x - n.x * 0.05), floori(pt.y - n.y * 0.05), floori(pt.z - n.z * 0.05))
 	var v: int = world.get_voxel(cell)
 	var id: int = VoxelWorld.un_a(v)
-	if id == VoxelWorld.B.AIR:
+	if id == VoxelWorld.B.AIR or id == VoxelWorld.B.WATER:
+		stop_mine()
+		return
+	if id == VoxelWorld.B.BEDROCK or cell.y <= 1:
+		emit_signal("notify_corner", "Lecho de Roca (Bedrock) indestructible")
 		stop_mine()
 		return
 
@@ -738,7 +824,10 @@ func _update_mining(delta: float) -> void:
 			var mult: float = 1.0
 			if pref_tool == "axe":
 				mult = _get_axe_speed(sel_id) if has_item else 1.0
-				_mine_need = maxf(0.22, hard / mult)
+				_mine_need = maxf(0.18, hard / (mult * get_rpg_mine_mult()))
+			elif pref_tool == "shovel":
+				mult = _get_shovel_speed(sel_id) if has_item else 1.0
+				_mine_need = maxf(0.15, hard / (mult * get_rpg_mine_mult()))
 			elif pref_tool == "pick":
 				var cur_tier: int = _get_pick_tier(sel_id) if has_item else 0
 				if cur_tier < req_tier:
@@ -747,7 +836,7 @@ func _update_mining(delta: float) -> void:
 					emit_signal("notify_corner", "Requiere Pico de %s o superior" % _tier_name(req_tier))
 				else:
 					mult = _get_pick_speed(sel_id) if has_item else 1.0
-					_mine_need = maxf(0.24, hard / mult)
+					_mine_need = maxf(0.20, hard / (mult * get_rpg_mine_mult()))
 			else:
 				_mine_need = maxf(0.20, hard)
 
@@ -757,7 +846,7 @@ func _update_mining(delta: float) -> void:
 		_mine_tick = 0.22 if _mine_can_drop else 0.30
 		if fp_hand != null:
 			fp_hand.trigger_swing()
-		GameState.play_sfx("mine")
+		GameState.play_sfx(_get_mine_sfx(id))
 
 	var pct: float = clampf(_mine_prog / _mine_need, 0.0, 1.0)
 	if crack_overlay != null and crack_mat != null:
@@ -777,6 +866,10 @@ func _update_mining(delta: float) -> void:
 		if not GameState.creative_mode:
 			if _mine_can_drop:
 				world.spawn_drop(drop_id, 1, break_pos, self)
+				if id == VoxelWorld.B.PRISM:
+					add_xp(25)
+				elif id >= VoxelWorld.B.ORE_C and id <= VoxelWorld.B.ORE_LI:
+					add_xp(14)
 				if id == VoxelWorld.B.LEAVES and randf() < 0.35:
 					world.spawn_drop(23, 1, break_pos + Vector3(0.2, 0.0, 0.0), self)
 			else:
@@ -799,12 +892,24 @@ func _update_mining(delta: float) -> void:
 func save_progress(silent: bool = false) -> void:
 	if world == null:
 		return
+	var cat_pos: Vector3 = saved_tomate_pos
+	var cat_sit: bool = saved_tomate_sitting
+	var cat_node: Node = get_tree().get_first_node_in_group("companion_cat")
+	if cat_node is VoxelMob:
+		var cm := cat_node as VoxelMob
+		cat_pos = cm.global_position
+		cat_sit = cm.is_sitting
 	var d := {
 		"pos": global_position,
 		"respawn": respawn_pos,
 		"yaw": rotation.y,
 		"hp": hp,
+		"max_hp": max_hp,
 		"hunger": hunger,
+		"rpg_level": rpg_level,
+		"rpg_xp": rpg_xp,
+		"tomate_pos": cat_pos,
+		"tomate_sitting": cat_sit,
 		"mission": mission_step,
 		"time": GameState.time_of_day,
 		"creative": GameState.creative_mode,
@@ -847,7 +952,19 @@ func load_progress() -> bool:
 				inventory.append(item_raw)
 		while inventory.size() < 24:
 			inventory.append({ "id": 0, "count": 0 })
+	if d.has("rpg_level"):
+		rpg_level = maxi(1, int(d["rpg_level"]))
+		max_hp = 100.0 + float(rpg_level - 1) * 10.0
+	if d.has("max_hp"):
+		max_hp = maxf(100.0, float(d["max_hp"]))
+	if d.has("rpg_xp"):
+		rpg_xp = maxi(0, int(d["rpg_xp"]))
+	if d.has("tomate_pos") and d["tomate_pos"] is Vector3:
+		saved_tomate_pos = d["tomate_pos"]
+	if d.has("tomate_sitting"):
+		saved_tomate_sitting = bool(d["tomate_sitting"])
 	emit_signal("vitals_changed", hp, hunger)
+	emit_signal("rpg_changed", rpg_level, rpg_xp, get_xp_needed())
 	emit_signal("inventory_changed")
 	emit_signal("mission_updated", get_mission_text())
 	_sync_hand_visual()

@@ -1,8 +1,9 @@
 extends Control
 class_name Minimap
 
-const MAP_RES := 33 # 33x33 muestras (2 bloques por píxel = 66x66 bloques visibles, súper fluido en móvil)
+const MAP_RES := 33 # 33x33 muestras (2 bloques por píxel = 66x66 bloques visibles)
 const STEP_BLK := 2
+const REFRESH_INTERVAL := 0.45 # 2.2 FPS: cero lag en Android
 
 var player: PlayerController = null
 var _img: Image = null
@@ -12,20 +13,22 @@ var _coord_lbl: Label = null
 var _timer: float = 0.0
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(114, 134)
-	size = Vector2(114, 134)
+	custom_minimum_size = Vector2(176, 202)
+	size = Vector2(176, 202)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var frame := PanelContainer.new()
 	frame.position = Vector2(0, 0)
-	frame.size = Vector2(110, 110)
+	frame.size = Vector2(172, 172)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.08, 0.14, 0.85)
+	sb.bg_color = Color(0.05, 0.08, 0.14, 0.88)
 	sb.border_color = Color("#F4B942")
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(3)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(4)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	sb.shadow_size = 6
 	frame.add_theme_stylebox_override("panel", sb)
 	add_child(frame)
 
@@ -42,10 +45,10 @@ func _ready() -> void:
 	frame.add_child(_tex_rect)
 
 	_coord_lbl = Label.new()
-	_coord_lbl.position = Vector2(0, 112)
-	_coord_lbl.size = Vector2(114, 20)
+	_coord_lbl.position = Vector2(0, 176)
+	_coord_lbl.size = Vector2(172, 24)
 	_coord_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_coord_lbl.add_theme_font_size_override("font_size", 11)
+	_coord_lbl.add_theme_font_size_override("font_size", 13)
 	_coord_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	_coord_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.06, 0.10, 0.95))
 	_coord_lbl.add_theme_constant_override("shadow_offset_y", 2)
@@ -55,14 +58,14 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player) or player.world == null:
 		return
-	var p: Vector3 = player.global_position
-	if _coord_lbl != null:
-		_coord_lbl.text = "X:%d Y:%d Z:%d" % [floori(p.x), floori(p.y), floori(p.z)]
 	_timer -= delta
 	if _timer <= 0.0:
-		_timer = 0.35
+		_timer = REFRESH_INTERVAL
+		var p: Vector3 = player.global_position
+		if _coord_lbl != null:
+			_coord_lbl.text = "X:%d  Y:%d  Z:%d" % [floori(p.x), floori(p.y), floori(p.z)]
 		_refresh_map()
-	queue_redraw()
+		queue_redraw()
 
 func _refresh_map() -> void:
 	if player == null or player.world == null or _img == null or _tex == null:
@@ -82,8 +85,8 @@ func _refresh_map() -> void:
 func _draw() -> void:
 	if player == null or not is_instance_valid(player):
 		return
-	var center := Vector2(55.0, 55.0)
-	var scale_px: float = 104.0 / float(MAP_RES * STEP_BLK)
+	var center := Vector2(86.0, 86.0)
+	var scale_px: float = 160.0 / float(MAP_RES * STEP_BLK)
 	var px: float = player.global_position.x
 	var pz: float = player.global_position.z
 
@@ -93,31 +96,47 @@ func _draw() -> void:
 			var cn := cat_node as Node3D
 			var dx: float = (cn.global_position.x - px) * scale_px
 			var dz: float = (cn.global_position.z - pz) * scale_px
-			if absf(dx) < 48.0 and absf(dz) < 48.0:
-				draw_circle(center + Vector2(dx, dz), 3.6, Color("#FF9428"))
-				draw_arc(center + Vector2(dx, dz), 3.6, 0.0, TAU, 12, Color.WHITE, 1.0)
+			if absf(dx) < 74.0 and absf(dz) < 74.0:
+				draw_circle(center + Vector2(dx, dz), 5.5, Color("#FF9428"))
+				draw_arc(center + Vector2(dx, dz), 5.5, 0.0, TAU, 16, Color.WHITE, 1.5)
 
-	# Marcador especial SOLO para aldeas ya descubiertas (Array[Vector2] con x,z)
+	# Marcador dorado para aldeas descubiertas
 	if player.world != null:
 		for vc_raw in player.world.discovered_villages:
 			var vc: Vector2 = vc_raw
 			var vdx: float = (vc.x - px) * scale_px
 			var vdz: float = (vc.y - pz) * scale_px
-			var clamped := Vector2(clampf(vdx, -46.0, 46.0), clampf(vdz, -46.0, 46.0))
+			var clamped := Vector2(clampf(vdx, -72.0, 72.0), clampf(vdz, -72.0, 72.0))
 			var mp: Vector2 = center + clamped
 			var pts := PackedVector2Array([
-				mp + Vector2(0.0, -5.0),
-				mp + Vector2(5.0, 0.0),
-				mp + Vector2(0.0, 5.0),
-				mp + Vector2(-5.0, 0.0)
+				mp + Vector2(0.0, -7.5),
+				mp + Vector2(7.5, 0.0),
+				mp + Vector2(0.0, 7.5),
+				mp + Vector2(-7.5, 0.0)
 			])
 			draw_colored_polygon(pts, Color("#F4B942"))
 
-	# Flecha direccional del jugador en el centro
+		# Marcador cian brillante para Mazmorras del Guardián de Prisma
+		for dc_raw in player.world.discovered_dungeons:
+			var dc: Vector2 = dc_raw
+			var ddx: float = (dc.x - px) * scale_px
+			var ddz: float = (dc.y - pz) * scale_px
+			var dclamped := Vector2(clampf(ddx, -72.0, 72.0), clampf(ddz, -72.0, 72.0))
+			var dmp: Vector2 = center + dclamped
+			var dpts := PackedVector2Array([
+				dmp + Vector2(0.0, -8.5),
+				dmp + Vector2(7.0, 0.0),
+				dmp + Vector2(0.0, 8.5),
+				dmp + Vector2(-7.0, 0.0)
+			])
+			draw_colored_polygon(dpts, Color("#46FFF4"))
+			draw_polyline(PackedVector2Array([dpts[0], dpts[1], dpts[2], dpts[3], dpts[0]]), Color("#8A44F6"), 1.6)
+
+	# Flecha direccional turquesa del jugador en el centro
 	var fwd: Vector3 = -player.global_transform.basis.z
 	var ang: float = atan2(fwd.x, -fwd.z)
-	var tip: Vector2 = center + Vector2(sin(ang), -cos(ang)) * 7.5
-	var left_p: Vector2 = center + Vector2(sin(ang - 2.35), -cos(ang - 2.35)) * 5.2
-	var right_p: Vector2 = center + Vector2(sin(ang + 2.35), -cos(ang + 2.35)) * 5.2
+	var tip: Vector2 = center + Vector2(sin(ang), -cos(ang)) * 11.5
+	var left_p: Vector2 = center + Vector2(sin(ang - 2.35), -cos(ang - 2.35)) * 8.0
+	var right_p: Vector2 = center + Vector2(sin(ang + 2.35), -cos(ang + 2.35)) * 8.0
 	draw_colored_polygon(PackedVector2Array([tip, left_p, right_p]), Color("#2EC4B6"))
-	draw_polyline(PackedVector2Array([tip, left_p, right_p, tip]), Color.WHITE, 1.2)
+	draw_polyline(PackedVector2Array([tip, left_p, right_p, tip]), Color.WHITE, 1.6)

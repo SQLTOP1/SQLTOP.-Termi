@@ -7,9 +7,9 @@ var _world: VoxelWorld = null
 var _boot_layer: CanvasLayer = null
 var _boot_bg: ColorRect = null
 var _boot_ready: bool = false
+var _ambient_t: float = 0.0
 
 func _ready() -> void:
-	# 1. Crear pantalla de carga ultra-ligera inmediata para evitar cualquier parpadeo azul vacío
 	_boot_layer = CanvasLayer.new()
 	_boot_layer.layer = 20
 	add_child(_boot_layer)
@@ -31,7 +31,6 @@ func _ready() -> void:
 	lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	center.add_child(lbl)
 
-	# 2. Instanciar cielo, mundo, jugador y HUD móvil inmediatamente
 	_sky = SkyController.new()
 	add_child(_sky)
 
@@ -39,6 +38,7 @@ func _ready() -> void:
 	_world.enable_collision = true
 	_world.max_chunks_per_frame = 1
 	add_child(_world)
+	_sky.world_ref = _world
 
 	_player = PlayerController.new()
 	_player.world = _world
@@ -53,7 +53,6 @@ func _ready() -> void:
 	if _player.camera != null:
 		_player.camera.current = true
 
-	# 3. Precargar el chunk inicial y activar física en diferido (frame 1 fluido en Android)
 	call_deferred("_boot_world_deferred")
 
 func _boot_world_deferred() -> void:
@@ -64,7 +63,7 @@ func _boot_world_deferred() -> void:
 	if GameState.load_existing_save:
 		loaded = _player.load_progress()
 
-	# Precargar únicamente el chunk exacto donde aparece el jugador (radio 0 = 1 chunk)
+	# Precargar únicamente el chunk exacto donde aparece el jugador; los demás cargan en WorkerThreadPool
 	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 34.0, 8.5)
 	_world.preload_around(spawn_center, 0)
 
@@ -87,6 +86,7 @@ func _boot_world_deferred() -> void:
 	add_child(_spawner)
 
 	_world.village_discovered.connect(_on_village_discovered)
+	_world.dungeon_discovered.connect(_on_dungeon_discovered)
 	call_deferred("_spawn_ecosystem_deferred")
 	_boot_ready = true
 
@@ -98,12 +98,37 @@ func _process(delta: float) -> void:
 			_boot_layer = null
 			_boot_bg = null
 
+	# Sincronizar atmósfera sonora (noche, lluvia, fogata/horno cercano) cada 0.35s
+	if _boot_ready and _sky != null and _world != null and _player != null and is_instance_valid(_player):
+		_ambient_t -= delta
+		if _ambient_t <= 0.0:
+			_ambient_t = 0.35
+			var near_fire: bool = _world.has_fire_near(_player.global_position, 8.5)
+			GameState.set_ambient_audio(_sky.is_night(), _sky.rain_intensity, near_fire)
+
 func _spawn_ecosystem_deferred() -> void:
 	if _spawner != null and _player != null and is_instance_valid(_spawner) and is_instance_valid(_player):
 		_spawner.spawn_initial_ecosystem(_player.global_position)
+		if _player.saved_tomate_pos != Vector3.ZERO:
+			var cat_node: Node = get_tree().get_first_node_in_group("companion_cat")
+			if cat_node is VoxelMob:
+				var cm := cat_node as VoxelMob
+				cm.global_position = _player.saved_tomate_pos
+				cm.set_sitting(_player.saved_tomate_sitting)
 
 func _on_village_discovered(center: Vector3) -> void:
 	if _spawner != null and is_instance_valid(_spawner):
 		_spawner.spawn_village_villagers(center)
 	if _player != null and is_instance_valid(_player):
 		_player.emit_signal("notify_corner", "¡Aldea descubierta! Acércate a un aldeano y pulsa Usar")
+
+func _on_dungeon_discovered(center: Vector3) -> void:
+	if _spawner != null and is_instance_valid(_spawner):
+		_spawner.spawn_prism_guardian(center)
+	if _player != null and is_instance_valid(_player):
+		_player.emit_signal("notify_corner", "¡Mazmorra del Guardián de Prisma descubierta! Mira el minimapa ♦")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if _player != null and is_instance_valid(_player):
+			_player.save_progress(true)

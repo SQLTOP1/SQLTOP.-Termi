@@ -5,6 +5,8 @@ var _sky: SkyController = null
 var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
 var _play_panel: PanelContainer = null
+var _worlds_list_vb: VBoxContainer = null
+var _new_world_creative: bool = false
 var _opts_panel: PanelContainer = null
 var _guide_panel: PanelContainer = null
 var _fallback_bg: ColorRect = null
@@ -196,7 +198,8 @@ func _build_menu_ui() -> void:
 		GameState.play_sfx("pop")
 		_close_all_modals()
 		if _play_panel != null:
-			_play_panel.visible = true
+			_refresh_worlds_list()
+		_play_panel.visible = true
 	)
 	menu_col.add_child(btn_play)
 
@@ -218,7 +221,7 @@ func _build_menu_ui() -> void:
 	)
 	menu_col.add_child(btn_guide)
 
-	# Insignia compacta SQLTOP + v2.2 en la esquina inferior derecha
+	# Insignia compacta SQLTOP + v2.5 en la esquina inferior derecha
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	badge.offset_left = -228; badge.offset_right = -24
@@ -247,7 +250,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.2"
+	b_lbl.text = "SQLTOP · v2.5"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	bh.add_child(b_lbl)
@@ -271,129 +274,224 @@ func _style_modal(p: PanelContainer, border_col: Color) -> void:
 	psb.set_content_margin_all(16)
 	p.add_theme_stylebox_override("panel", psb)
 
+func _make_small_btn(txt: String, bg: Color, min_sz: Vector2, font_sz: int = 14) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = min_sz
+	b.add_theme_font_size_override("font_size", font_sz)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(6)
+	b.add_theme_stylebox_override("normal", sb)
+	var sb_h := sb.duplicate() as StyleBoxFlat
+	sb_h.bg_color = bg.lightened(0.14)
+	b.add_theme_stylebox_override("hover", sb_h)
+	b.add_theme_stylebox_override("pressed", sb_h)
+	return b
+
 func _build_play_modal(root: Control) -> void:
 	_play_panel = PanelContainer.new()
 	_play_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_play_panel.offset_left = -290; _play_panel.offset_right = 290
-	_play_panel.offset_top = -155; _play_panel.offset_bottom = 155
+	_play_panel.offset_left = -320; _play_panel.offset_right = 320
+	_play_panel.offset_top = -255; _play_panel.offset_bottom = 255
 	_play_panel.visible = false
 	_style_modal(_play_panel, Color("#46E2A2"))
 	root.add_child(_play_panel)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	_play_panel.add_child(v)
 
+	var top_bar := HBoxContainer.new()
+	v.add_child(top_bar)
 	var h := Label.new()
-	h.text = "ELIGE TU AVENTURA EN TERRALUM"
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h.add_theme_font_size_override("font_size", 18)
+	h.text = "MUNDOS DE TERRALUM"
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_theme_font_size_override("font_size", 20)
 	h.add_theme_color_override("font_color", Color("#F6C34A"))
-	v.add_child(h)
+	top_bar.add_child(h)
 
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	v.add_child(row)
+	var close_b := _make_small_btn("✕", Color("#5B3942"), Vector2(44, 36), 15)
+	close_b.pressed.connect(func() -> void:
+		GameState.play_sfx("ui")
+		_play_panel.visible = false
+	)
+	top_bar.add_child(close_b)
 
-	var c_surv := _make_mode_card("Supervivencia", "Mina, funde aleaciones y sobrevive con Tomate", Color("#2EC4B6"), 61, false)
-	c_surv.pressed.connect(func() -> void:
+	# --- CREAR NUEVO MUNDO ---
+	var create_box := PanelContainer.new()
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(0.09, 0.14, 0.22, 0.94)
+	csb.border_color = Color("#2EC4B6")
+	csb.set_border_width_all(2)
+	csb.set_corner_radius_all(12)
+	csb.set_content_margin_all(10)
+	create_box.add_theme_stylebox_override("panel", csb)
+	v.add_child(create_box)
+
+	var cvb := VBoxContainer.new()
+	cvb.add_theme_constant_override("separation", 8)
+	create_box.add_child(cvb)
+
+	var inputs_row := HBoxContainer.new()
+	inputs_row.add_theme_constant_override("separation", 8)
+	cvb.add_child(inputs_row)
+
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "Nombre del mundo..."
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.custom_minimum_size = Vector2(0, 42)
+	name_edit.add_theme_font_size_override("font_size", 14)
+	inputs_row.add_child(name_edit)
+
+	var seed_edit := LineEdit.new()
+	seed_edit.placeholder_text = "Semilla (vacío = aleatoria)"
+	seed_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_edit.custom_minimum_size = Vector2(0, 42)
+	seed_edit.add_theme_font_size_override("font_size", 14)
+	inputs_row.add_child(seed_edit)
+
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	cvb.add_child(mode_row)
+
+	var surv_btn := _make_small_btn("Supervivencia", Color("#2EC4B6"), Vector2(0, 40), 14)
+	surv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var crea_btn := _make_small_btn("Creativo (Vuelo)", Color("#2D3A4E"), Vector2(0, 40), 14)
+	crea_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var sync_mode_visual := func() -> void:
+		var sb_on := StyleBoxFlat.new()
+		sb_on.bg_color = Color("#2EC4B6")
+		sb_on.set_corner_radius_all(10)
+		var sb_off := StyleBoxFlat.new()
+		sb_off.bg_color = Color("#2D3A4E")
+		sb_off.set_corner_radius_all(10)
+		surv_btn.add_theme_stylebox_override("normal", sb_off if _new_world_creative else sb_on)
+		crea_btn.add_theme_stylebox_override("normal", sb_on if _new_world_creative else sb_off)
+
+	surv_btn.pressed.connect(func() -> void:
+		GameState.play_sfx("ui")
+		_new_world_creative = false
+		sync_mode_visual.call()
+	)
+	crea_btn.pressed.connect(func() -> void:
+		GameState.play_sfx("ui")
+		_new_world_creative = true
+		sync_mode_visual.call()
+	)
+	mode_row.add_child(surv_btn)
+	mode_row.add_child(crea_btn)
+	sync_mode_visual.call()
+
+	var create_go_btn := _make_small_btn("CREAR Y JUGAR", Color("#E6A635"), Vector2(0, 44), 15)
+	create_go_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	create_go_btn.pressed.connect(func() -> void:
 		GameState.play_sfx("pop")
-		GameState.creative_mode = false
-		GameState.load_existing_save = false
-		GameState.delete_saved_world()
+		GameState.create_new_world(name_edit.text, _new_world_creative, seed_edit.text)
 		get_tree().change_scene_to_file("res://scenes/game_world.tscn")
 	)
-	row.add_child(c_surv)
+	cvb.add_child(create_go_btn)
 
-	var c_crea := _make_mode_card("Creativo", "Bloques infinitos, muebles y vuelo libre", Color("#F4B942"), 8, false)
-	c_crea.pressed.connect(func() -> void:
-		GameState.play_sfx("pop")
-		GameState.creative_mode = true
-		GameState.load_existing_save = false
-		GameState.delete_saved_world()
-		get_tree().change_scene_to_file("res://scenes/game_world.tscn")
-	)
-	row.add_child(c_crea)
+	# --- MUNDOS GUARDADOS ---
+	var saved_lbl := Label.new()
+	saved_lbl.text = "MUNDOS GUARDADOS"
+	saved_lbl.add_theme_font_size_override("font_size", 13)
+	saved_lbl.add_theme_color_override("font_color", Color("#9FD8E6"))
+	v.add_child(saved_lbl)
 
-	var has_save: bool = GameState.has_saved_world()
-	var c_cont := _make_mode_card("Continuar", "Retoma tu mundo guardado y tus cofres" if has_save else "Aún no tienes una partida guardada", Color("#5E9E52"), 29, not has_save)
-	c_cont.pressed.connect(func() -> void:
-		GameState.play_sfx("pop")
-		GameState.load_existing_save = true
-		get_tree().change_scene_to_file("res://scenes/game_world.tscn")
-	)
-	row.add_child(c_cont)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 210)
+	v.add_child(scroll)
 
-	var close_b := Button.new()
-	close_b.text = "Volver"
-	close_b.custom_minimum_size = Vector2(140, 36)
-	close_b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	close_b.pressed.connect(func() -> void: _play_panel.visible = false)
-	v.add_child(close_b)
+	_worlds_list_vb = VBoxContainer.new()
+	_worlds_list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_worlds_list_vb.add_theme_constant_override("separation", 8)
+	scroll.add_child(_worlds_list_vb)
 
-func _make_mode_card(title: String, desc: String, accent: Color, icon_id: int, is_disabled: bool) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(172, 165)
-	b.disabled = is_disabled
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.12, 0.21, 0.94)
-	sb.border_color = accent
-	sb.set_border_width_all(2)
-	sb.border_width_bottom = 5
-	sb.set_corner_radius_all(14)
-	b.add_theme_stylebox_override("normal", sb)
-	var sb_h := sb.duplicate() as StyleBoxFlat
-	sb_h.bg_color = accent * Color(0.45, 0.45, 0.45, 0.92)
-	b.add_theme_stylebox_override("hover", sb_h)
-	b.add_theme_stylebox_override("pressed", sb_h)
-	var sb_d := sb.duplicate() as StyleBoxFlat
-	sb_d.bg_color = Color(0.07, 0.09, 0.14, 0.55)
-	sb_d.border_color = Color(0.35, 0.4, 0.5, 0.45)
-	b.add_theme_stylebox_override("disabled", sb_d)
+	_refresh_worlds_list()
 
-	var cv := VBoxContainer.new()
-	cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cv.offset_left = 10; cv.offset_right = -10; cv.offset_top = 12; cv.offset_bottom = -10
-	cv.alignment = BoxContainer.ALIGNMENT_CENTER
-	cv.add_theme_constant_override("separation", 6)
-	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(cv)
+func _refresh_worlds_list() -> void:
+	if _worlds_list_vb == null:
+		return
+	for ch in _worlds_list_vb.get_children():
+		ch.queue_free()
+	var worlds: Array = GameState.list_worlds()
+	if worlds.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Aún no tienes mundos guardados. ¡Crea el primero arriba!"
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.add_theme_font_size_override("font_size", 13)
+		empty_lbl.add_theme_color_override("font_color", Color("#92A4B8"))
+		_worlds_list_vb.add_child(empty_lbl)
+		return
 
-	var ic := TextureRect.new()
-	ic.texture = TexFactory.get_item_icon(icon_id)
-	ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.custom_minimum_size = Vector2(46, 46)
-	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cv.add_child(ic)
+	for raw_w in worlds:
+		if not (raw_w is Dictionary):
+			continue
+		var w: Dictionary = raw_w as Dictionary
+		var wid: String = String(w.get("id", ""))
+		var wname: String = String(w.get("name", "Mundo"))
+		var wseed: int = int(w.get("seed", 42026))
+		var wcrea: bool = bool(w.get("creative", false))
+		var wdate: String = String(w.get("date", ""))
+		var wlvl: int = int(w.get("level", 1))
 
-	var tl := Label.new()
-	tl.text = title
-	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tl.add_theme_font_size_override("font_size", 16)
-	tl.add_theme_color_override("font_color", accent if not is_disabled else Color("#7A8494"))
-	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cv.add_child(tl)
+		var row_panel := PanelContainer.new()
+		var rsb := StyleBoxFlat.new()
+		rsb.bg_color = Color(0.10, 0.14, 0.22, 0.94)
+		rsb.border_color = Color(0.24, 0.36, 0.48, 0.85)
+		rsb.set_border_width_all(1)
+		rsb.set_corner_radius_all(10)
+		rsb.set_content_margin_all(8)
+		row_panel.add_theme_stylebox_override("panel", rsb)
+		_worlds_list_vb.add_child(row_panel)
 
-	var dl := Label.new()
-	dl.text = desc
-	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dl.add_theme_font_size_override("font_size", 11)
-	dl.add_theme_color_override("font_color", Color("#CBD6E6"))
-	dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cv.add_child(dl)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		row_panel.add_child(hb)
 
-	return b
+		var info_vb := VBoxContainer.new()
+		info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(info_vb)
+
+		var n_lbl := Label.new()
+		n_lbl.text = "%s  ·  Nv.%d" % [wname, wlvl]
+		n_lbl.add_theme_font_size_override("font_size", 15)
+		n_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
+		info_vb.add_child(n_lbl)
+
+		var meta_lbl := Label.new()
+		var mtxt: String = "Creativo" if wcrea else "Supervivencia"
+		meta_lbl.text = "%s · Semilla: %d · %s" % [mtxt, wseed, wdate]
+		meta_lbl.add_theme_font_size_override("font_size", 11)
+		meta_lbl.add_theme_color_override("font_color", Color("#9EB4C8"))
+		info_vb.add_child(meta_lbl)
+
+		var play_w_btn := _make_small_btn("Jugar", Color("#2EC4B6"), Vector2(82, 38), 13)
+		play_w_btn.pressed.connect(func() -> void:
+			GameState.play_sfx("pop")
+			if GameState.select_world(wid):
+				get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+		)
+		hb.add_child(play_w_btn)
+
+		var del_w_btn := _make_small_btn("Borrar", Color("#8E343E"), Vector2(72, 38), 12)
+		del_w_btn.pressed.connect(func() -> void:
+			GameState.play_sfx("ui")
+			GameState.delete_world(wid)
+			_refresh_worlds_list()
+		)
+		hb.add_child(del_w_btn)
 
 func _build_options_modal(root: Control) -> void:
 	_opts_panel = PanelContainer.new()
 	_opts_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_opts_panel.offset_left = -215; _opts_panel.offset_right = 215
-	_opts_panel.offset_top = -155; _opts_panel.offset_bottom = 155
+	_opts_panel.offset_top = -205; _opts_panel.offset_bottom = 205
 	_opts_panel.visible = false
 	_style_modal(_opts_panel, Color("#2EC4B6"))
 	root.add_child(_opts_panel)
@@ -417,6 +515,24 @@ func _build_options_modal(root: Control) -> void:
 	sl.value = GameState.touch_sensitivity
 	sl.value_changed.connect(func(v: float) -> void: GameState.touch_sensitivity = v)
 	ov.add_child(sl)
+
+	var mus_lbl := Label.new()
+	mus_lbl.text = "Volumen Música"
+	ov.add_child(mus_lbl)
+	var sl_mus := HSlider.new()
+	sl_mus.min_value = 0.0; sl_mus.max_value = 1.0; sl_mus.step = 0.05
+	sl_mus.value = GameState.music_volume
+	sl_mus.value_changed.connect(func(v: float) -> void: GameState.music_volume = v)
+	ov.add_child(sl_mus)
+
+	var sfx_lbl := Label.new()
+	sfx_lbl.text = "Volumen Efectos"
+	ov.add_child(sfx_lbl)
+	var sl_sfx := HSlider.new()
+	sl_sfx.min_value = 0.0; sl_sfx.max_value = 1.0; sl_sfx.step = 0.05
+	sl_sfx.value = GameState.sfx_volume
+	sl_sfx.value_changed.connect(func(v: float) -> void: GameState.sfx_volume = v)
+	ov.add_child(sl_sfx)
 
 	var vd_lbl := Label.new()
 	vd_lbl.text = "Distancia de visión (chunks)"

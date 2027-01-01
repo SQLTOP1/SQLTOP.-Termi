@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Terralum"
-config/description="Terralum v2.3 Next-Gen Voxel — Sandbox 3D nativo para Android por SQLTOP"
+config/description="Terralum v2.5 Next-Gen Voxel — Sandbox 3D nativo para Android por SQLTOP"
 run/main_scene="res://scenes/splash.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.png"

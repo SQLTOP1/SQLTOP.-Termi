@@ -5,6 +5,12 @@ var player: PlayerController = null
 
 var hp_bar: ProgressBar = null
 var hunger_bar: ProgressBar = null
+var xp_bar: ProgressBar = null
+var lvl_lbl: Label = null
+var boss_panel: PanelContainer = null
+var boss_name_lbl: Label = null
+var boss_hp_bar: ProgressBar = null
+var _boss_scan_t: float = 0.0
 var mine_bar: ProgressBar = null
 var corner_lbl: Label = null
 var mission_lbl: Label = null
@@ -16,7 +22,9 @@ var minimap: Minimap = null
 var pause_panel: PanelContainer = null
 var craft_panel: PanelContainer = null
 var craft_list: VBoxContainer = null
-var craft_cat: String = "tools"
+var craft_title_lbl: Label = null
+var craft_tab_btns: Dictionary = {}
+var craft_cat: String = "blocks"
 
 var furnace_panel: PanelContainer = null
 var furnace_list: VBoxContainer = null
@@ -35,51 +43,126 @@ var trade_list: VBoxContainer = null
 var creative_panel: PanelContainer = null
 var _notice_timer: float = 0.0
 
-# Recetas categorizadas (Herramientas/Armas, Metalurgia/Bloques, Muebles, Supervivencia)
+# Sistema completo de crafteos (Clásicos estilo Minecraft + Tabla Periódica Terralum)
 const RECIPES := [
-	# Herramientas y Armas (Madera -> Piedra -> Cobre -> Bronce -> Hierro -> Acero -> Titanio)
-	{ "cat": "tools", "out": 60, "qty": 1, "cost": [[5, 2], [24, 1]], "label": "Espada Madera" },
-	{ "cat": "tools", "out": 70, "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Pico Madera" },
-	{ "cat": "tools", "out": 80, "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Hacha Madera" },
-	{ "cat": "tools", "out": 61, "qty": 1, "cost": [[3, 2], [24, 1]], "label": "Espada Piedra" },
-	{ "cat": "tools", "out": 71, "qty": 1, "cost": [[3, 3], [24, 2]], "label": "Pico Piedra" },
-	{ "cat": "tools", "out": 81, "qty": 1, "cost": [[3, 3], [24, 2]], "label": "Hacha Piedra" },
-	{ "cat": "tools", "out": 62, "qty": 1, "cost": [[42, 2], [24, 1]], "label": "Espada Cobre" },
-	{ "cat": "tools", "out": 72, "qty": 1, "cost": [[42, 3], [24, 2]], "label": "Pico Cobre" },
-	{ "cat": "tools", "out": 82, "qty": 1, "cost": [[42, 3], [24, 2]], "label": "Hacha Cobre" },
-	{ "cat": "tools", "out": 63, "qty": 1, "cost": [[50, 2], [24, 1]], "label": "Espada Bronce" },
-	{ "cat": "tools", "out": 73, "qty": 1, "cost": [[50, 3], [24, 2]], "label": "Pico Bronce" },
-	{ "cat": "tools", "out": 83, "qty": 1, "cost": [[50, 3], [24, 2]], "label": "Hacha Bronce" },
-	{ "cat": "tools", "out": 64, "qty": 1, "cost": [[41, 2], [24, 1]], "label": "Espada Hierro" },
-	{ "cat": "tools", "out": 74, "qty": 1, "cost": [[41, 3], [24, 2]], "label": "Pico Hierro" },
-	{ "cat": "tools", "out": 84, "qty": 1, "cost": [[41, 3], [24, 2]], "label": "Hacha Hierro" },
-	{ "cat": "tools", "out": 65, "qty": 1, "cost": [[51, 2], [24, 1]], "label": "Espada Acero" },
-	{ "cat": "tools", "out": 75, "qty": 1, "cost": [[51, 3], [24, 2]], "label": "Pico Acero" },
-	{ "cat": "tools", "out": 85, "qty": 1, "cost": [[51, 3], [24, 2]], "label": "Hacha Acero" },
-	{ "cat": "tools", "out": 66, "qty": 1, "cost": [[52, 2], [24, 1]], "label": "Espada Titanio" },
-	{ "cat": "tools", "out": 76, "qty": 1, "cost": [[52, 3], [24, 2]], "label": "Pico Titanio" },
-	{ "cat": "tools", "out": 86, "qty": 1, "cost": [[52, 3], [24, 2]], "label": "Hacha Titanio" },
-	{ "cat": "tools", "out": 88, "qty": 1, "cost": [[5, 4], [41, 1]], "label": "Escudo Reforzado" },
+	# === BÁSICOS Y CONSTRUCCIÓN ===
+	{ "cat": "blocks", "out": 5,   "qty": 4, "cost": [[4, 1]], "label": "4 Tablones" },
+	{ "cat": "blocks", "out": 24,  "qty": 4, "cost": [[5, 2]], "label": "4 Palos" },
+	{ "cat": "blocks", "out": 90,  "qty": 1, "cost": [[5, 4]], "label": "Mesa de Crafteo" },
+	{ "cat": "blocks", "out": 91,  "qty": 1, "cost": [[3, 8]], "label": "Horno Metalúrgico" },
+	{ "cat": "blocks", "out": 92,  "qty": 1, "cost": [[5, 8]], "label": "Cofre Almacén" },
+	{ "cat": "blocks", "out": 55,  "qty": 4, "cost": [[24, 1], [30, 1]], "label": "4 Antorchas (Carbón)" },
+	{ "cat": "blocks", "out": 55,  "qty": 2, "cost": [[24, 1], [4, 1]], "label": "2 Antorchas (Madera)" },
+	{ "cat": "blocks", "out": 97,  "qty": 3, "cost": [[24, 7]], "label": "3 Escaleras de Mano" },
+	{ "cat": "blocks", "out": 98,  "qty": 4, "cost": [[5, 6]], "label": "4 Escaleras Madera" },
+	{ "cat": "blocks", "out": 99,  "qty": 6, "cost": [[5, 3]], "label": "6 Losas de Madera" },
+	{ "cat": "blocks", "out": 100, "qty": 3, "cost": [[5, 4], [24, 2]], "label": "3 Vallas de Madera" },
+	{ "cat": "blocks", "out": 101, "qty": 3, "cost": [[5, 6]], "label": "3 Puertas de Madera" },
+	{ "cat": "blocks", "out": 102, "qty": 3, "cost": [[41, 6]], "label": "3 Puertas de Hierro" },
+	{ "cat": "blocks", "out": 9,   "qty": 4, "cost": [[3, 4]], "label": "4 Piedra Labrada" },
+	{ "cat": "blocks", "out": 109, "qty": 1, "cost": [[5, 6], [28, 1]], "label": "Estantería" },
+	{ "cat": "blocks", "out": 53,  "qty": 2, "cost": [[7, 2], [30, 1]], "label": "2 Vidrios (Arena+C)" },
+	{ "cat": "blocks", "out": 103, "qty": 1, "cost": [[41, 9]], "label": "Bloque de Hierro (Fe)" },
+	{ "cat": "blocks", "out": 104, "qty": 1, "cost": [[44, 9]], "label": "Bloque de Oro (Au)" },
+	{ "cat": "blocks", "out": 105, "qty": 1, "cost": [[42, 9]], "label": "Bloque de Cobre (Cu)" },
+	{ "cat": "blocks", "out": 106, "qty": 1, "cost": [[50, 9]], "label": "Bloque de Bronce" },
+	{ "cat": "blocks", "out": 107, "qty": 1, "cost": [[51, 9]], "label": "Bloque de Acero" },
+	{ "cat": "blocks", "out": 108, "qty": 1, "cost": [[52, 9]], "label": "Bloque de Titanio" },
 
-	# Metalurgia y Bloques
-	{ "cat": "blocks", "out": 5,  "qty": 4, "cost": [[4, 1]], "label": "4 Tablones" },
-	{ "cat": "blocks", "out": 24, "qty": 4, "cost": [[5, 2]], "label": "4 Palos" },
-	{ "cat": "blocks", "out": 9,  "qty": 2, "cost": [[3, 2]], "label": "2 Ladrillos" },
-	{ "cat": "blocks", "out": 91, "qty": 1, "cost": [[3, 6]], "label": "Horno Metalúrgico" },
-	{ "cat": "blocks", "out": 90, "qty": 1, "cost": [[5, 4]], "label": "Mesa de Crafteo" },
+	# === HERRAMIENTAS Y ARMAS (TODOS LOS TIERS) ===
+	{ "cat": "tools", "out": 70,  "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Pico de Madera" },
+	{ "cat": "tools", "out": 60,  "qty": 1, "cost": [[5, 2], [24, 1]], "label": "Espada de Madera" },
+	{ "cat": "tools", "out": 80,  "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Hacha de Madera" },
+	{ "cat": "tools", "out": 110, "qty": 1, "cost": [[5, 1], [24, 2]], "label": "Pala de Madera" },
+	{ "cat": "tools", "out": 120, "qty": 1, "cost": [[5, 2], [24, 2]], "label": "Azada de Madera" },
 
-	# Muebles Funcionales
-	{ "cat": "furniture", "out": 92, "qty": 1, "cost": [[5, 6]], "label": "Cofre Almacén" },
-	{ "cat": "furniture", "out": 93, "qty": 1, "cost": [[5, 3], [27, 2]], "label": "Cama Funcional" },
-	{ "cat": "furniture", "out": 94, "qty": 1, "cost": [[41, 1], [55, 1]], "label": "Farol Luminoso" },
-	{ "cat": "furniture", "out": 95, "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Silla de Madera" },
-	{ "cat": "furniture", "out": 96, "qty": 1, "cost": [[5, 4], [24, 2]], "label": "Mesa de Madera" },
+	{ "cat": "tools", "out": 71,  "qty": 1, "cost": [[3, 3], [24, 2]], "label": "Pico de Piedra" },
+	{ "cat": "tools", "out": 61,  "qty": 1, "cost": [[3, 2], [24, 1]], "label": "Espada de Piedra" },
+	{ "cat": "tools", "out": 81,  "qty": 1, "cost": [[3, 3], [24, 2]], "label": "Hacha de Piedra" },
+	{ "cat": "tools", "out": 111, "qty": 1, "cost": [[3, 1], [24, 2]], "label": "Pala de Piedra" },
+	{ "cat": "tools", "out": 121, "qty": 1, "cost": [[3, 2], [24, 2]], "label": "Azada de Piedra" },
 
-	# Supervivencia
-	{ "cat": "survival", "out": 55, "qty": 3, "cost": [[24, 1], [30, 1]], "label": "3 Antorchas (Carbón)" },
-	{ "cat": "survival", "out": 55, "qty": 2, "cost": [[24, 1], [3, 1]], "label": "2 Antorchas (Piedra)" },
-	{ "cat": "survival", "out": 29, "qty": 1, "cost": [[4, 3], [3, 2]], "label": "Fogata Funcional" },
-	{ "cat": "survival", "out": 56, "qty": 1, "cost": [[5, 2], [8, 1]], "label": "Linterna Prisma" }
+	{ "cat": "tools", "out": 72,  "qty": 1, "cost": [[42, 3], [24, 2]], "label": "Pico de Cobre" },
+	{ "cat": "tools", "out": 62,  "qty": 1, "cost": [[42, 2], [24, 1]], "label": "Espada de Cobre" },
+	{ "cat": "tools", "out": 82,  "qty": 1, "cost": [[42, 3], [24, 2]], "label": "Hacha de Cobre" },
+
+	{ "cat": "tools", "out": 73,  "qty": 1, "cost": [[50, 3], [24, 2]], "label": "Pico de Bronce" },
+	{ "cat": "tools", "out": 63,  "qty": 1, "cost": [[50, 2], [24, 1]], "label": "Espada de Bronce" },
+	{ "cat": "tools", "out": 83,  "qty": 1, "cost": [[50, 3], [24, 2]], "label": "Hacha de Bronce" },
+	{ "cat": "tools", "out": 112, "qty": 1, "cost": [[50, 1], [24, 2]], "label": "Pala de Bronce" },
+	{ "cat": "tools", "out": 122, "qty": 1, "cost": [[50, 2], [24, 2]], "label": "Azada de Bronce" },
+
+	{ "cat": "tools", "out": 74,  "qty": 1, "cost": [[41, 3], [24, 2]], "label": "Pico de Hierro" },
+	{ "cat": "tools", "out": 64,  "qty": 1, "cost": [[41, 2], [24, 1]], "label": "Espada de Hierro" },
+	{ "cat": "tools", "out": 84,  "qty": 1, "cost": [[41, 3], [24, 2]], "label": "Hacha de Hierro" },
+	{ "cat": "tools", "out": 113, "qty": 1, "cost": [[41, 1], [24, 2]], "label": "Pala de Hierro" },
+	{ "cat": "tools", "out": 123, "qty": 1, "cost": [[41, 2], [24, 2]], "label": "Azada de Hierro" },
+
+	{ "cat": "tools", "out": 77,  "qty": 1, "cost": [[44, 3], [24, 2]], "label": "Pico de Oro" },
+	{ "cat": "tools", "out": 67,  "qty": 1, "cost": [[44, 2], [24, 1]], "label": "Espada de Oro" },
+	{ "cat": "tools", "out": 87,  "qty": 1, "cost": [[44, 3], [24, 2]], "label": "Hacha de Oro" },
+
+	{ "cat": "tools", "out": 75,  "qty": 1, "cost": [[51, 3], [24, 2]], "label": "Pico de Acero" },
+	{ "cat": "tools", "out": 65,  "qty": 1, "cost": [[51, 2], [24, 1]], "label": "Espada de Acero" },
+	{ "cat": "tools", "out": 85,  "qty": 1, "cost": [[51, 3], [24, 2]], "label": "Hacha de Acero" },
+	{ "cat": "tools", "out": 114, "qty": 1, "cost": [[51, 1], [24, 2]], "label": "Pala de Acero" },
+	{ "cat": "tools", "out": 124, "qty": 1, "cost": [[51, 2], [24, 2]], "label": "Azada de Acero" },
+
+	{ "cat": "tools", "out": 76,  "qty": 1, "cost": [[52, 3], [24, 2]], "label": "Pico de Titanio" },
+	{ "cat": "tools", "out": 66,  "qty": 1, "cost": [[52, 2], [24, 1]], "label": "Espada de Titanio" },
+	{ "cat": "tools", "out": 86,  "qty": 1, "cost": [[52, 3], [24, 2]], "label": "Hacha de Titanio" },
+	{ "cat": "tools", "out": 115, "qty": 1, "cost": [[52, 1], [24, 2]], "label": "Pala de Titanio" },
+	{ "cat": "tools", "out": 125, "qty": 1, "cost": [[52, 2], [24, 2]], "label": "Azada de Titanio" },
+
+	{ "cat": "tools", "out": 78,  "qty": 1, "cost": [[8, 3], [24, 2]], "label": "Pico de Prisma" },
+	{ "cat": "tools", "out": 68,  "qty": 1, "cost": [[8, 2], [24, 1]], "label": "Espada de Prisma" },
+	{ "cat": "tools", "out": 89,  "qty": 1, "cost": [[8, 3], [24, 2]], "label": "Hacha de Prisma" },
+	{ "cat": "tools", "out": 68,  "qty": 1, "cost": [[147, 1], [52, 2], [24, 1]], "label": "Espada de Prisma (Núcleo)" },
+	{ "cat": "tools", "out": 78,  "qty": 1, "cost": [[147, 1], [52, 2], [24, 2]], "label": "Pico de Prisma (Núcleo)" },
+	{ "cat": "survival", "out": 143, "qty": 1, "cost": [[147, 1], [52, 4]], "label": "Peto Titanio (Núcleo Prisma)" },
+
+	{ "cat": "tools", "out": 126, "qty": 1, "cost": [[24, 3], [27, 2]], "label": "Arco de Caza" },
+	{ "cat": "tools", "out": 127, "qty": 4, "cost": [[24, 1], [3, 1], [25, 1]], "label": "4 Flechas" },
+	{ "cat": "tools", "out": 128, "qty": 1, "cost": [[41, 3]], "label": "Cubo de Hierro" },
+	{ "cat": "tools", "out": 88,  "qty": 1, "cost": [[5, 6], [41, 1]], "label": "Escudo Reforzado" },
+
+	# === ARMADURA Y SUPERVIVENCIA ===
+	{ "cat": "survival", "out": 130, "qty": 1, "cost": [[28, 5]], "label": "Casco de Cuero" },
+	{ "cat": "survival", "out": 131, "qty": 1, "cost": [[28, 8]], "label": "Peto de Cuero" },
+	{ "cat": "survival", "out": 132, "qty": 1, "cost": [[28, 7]], "label": "Pantalones Cuero" },
+	{ "cat": "survival", "out": 133, "qty": 1, "cost": [[28, 4]], "label": "Botas de Cuero" },
+
+	{ "cat": "survival", "out": 134, "qty": 1, "cost": [[41, 5]], "label": "Casco de Hierro" },
+	{ "cat": "survival", "out": 135, "qty": 1, "cost": [[41, 8]], "label": "Peto de Hierro" },
+	{ "cat": "survival", "out": 136, "qty": 1, "cost": [[41, 7]], "label": "Pantalones Hierro" },
+	{ "cat": "survival", "out": 137, "qty": 1, "cost": [[41, 4]], "label": "Botas de Hierro" },
+
+	{ "cat": "survival", "out": 138, "qty": 1, "cost": [[51, 5]], "label": "Casco de Acero" },
+	{ "cat": "survival", "out": 139, "qty": 1, "cost": [[51, 8]], "label": "Peto de Acero" },
+	{ "cat": "survival", "out": 140, "qty": 1, "cost": [[51, 7]], "label": "Pantalones Acero" },
+	{ "cat": "survival", "out": 141, "qty": 1, "cost": [[51, 4]], "label": "Botas de Acero" },
+
+	{ "cat": "survival", "out": 142, "qty": 1, "cost": [[52, 5]], "label": "Casco de Titanio" },
+	{ "cat": "survival", "out": 143, "qty": 1, "cost": [[52, 8]], "label": "Peto de Titanio" },
+	{ "cat": "survival", "out": 144, "qty": 1, "cost": [[52, 7]], "label": "Pantalones Titanio" },
+	{ "cat": "survival", "out": 145, "qty": 1, "cost": [[52, 4]], "label": "Botas de Titanio" },
+
+	{ "cat": "survival", "out": 93,  "qty": 1, "cost": [[27, 3], [5, 3]], "label": "Cama (Guardar Spawn)" },
+	{ "cat": "survival", "out": 29,  "qty": 1, "cost": [[4, 3], [24, 3], [30, 1]], "label": "Fogata Funcional" },
+	{ "cat": "survival", "out": 94,  "qty": 1, "cost": [[41, 1], [55, 1]], "label": "Farol Luminoso" },
+	{ "cat": "survival", "out": 56,  "qty": 1, "cost": [[24, 1], [8, 1]], "label": "Antorcha de Prisma" },
+	{ "cat": "survival", "out": 146, "qty": 2, "cost": [[6, 3]], "label": "2 Panes (Hojas)" },
+	{ "cat": "survival", "out": 26,  "qty": 1, "cost": [[23, 1], [30, 1]], "label": "Carne Asada Rápida" },
+
+	# === MUEBLES FUNCIONALES ===
+	{ "cat": "furniture", "out": 96,  "qty": 1, "cost": [[5, 4], [24, 2]], "label": "Mesa de Madera" },
+	{ "cat": "furniture", "out": 95,  "qty": 1, "cost": [[5, 3], [24, 2]], "label": "Silla de Madera" },
+	{ "cat": "furniture", "out": 109, "qty": 1, "cost": [[5, 6], [28, 1]], "label": "Estantería" },
+	{ "cat": "furniture", "out": 92,  "qty": 1, "cost": [[5, 8]], "label": "Cofre Almacén" },
+	{ "cat": "furniture", "out": 93,  "qty": 1, "cost": [[27, 3], [5, 3]], "label": "Cama Funcional" },
+	{ "cat": "furniture", "out": 94,  "qty": 1, "cost": [[41, 1], [55, 1]], "label": "Farol Luminoso" },
+	{ "cat": "furniture", "out": 90,  "qty": 1, "cost": [[5, 4]], "label": "Mesa de Crafteo" },
+	{ "cat": "furniture", "out": 91,  "qty": 1, "cost": [[3, 8]], "label": "Horno Metalúrgico" }
 ]
 
 # Trueques de Aldeanos
@@ -89,7 +172,7 @@ const TRADES := [
 	{ "give_id": 41, "give_qty": 2, "get_id": 50, "get_qty": 3, "label": "3 Lingotes Bronce" },
 	{ "give_id": 8,  "give_qty": 2, "get_id": 51, "get_qty": 3, "label": "3 Lingotes Acero" },
 	{ "give_id": 8,  "give_qty": 3, "get_id": 65, "get_qty": 1, "label": "Espada de Acero" },
-	{ "give_id": 44, "give_qty": 2, "get_id": 56, "get_qty": 1, "label": "Linterna Prisma" }
+	{ "give_id": 44, "give_qty": 2, "get_id": 56, "get_qty": 1, "label": "Antorcha Prisma" }
 ]
 
 func _ready() -> void:
@@ -100,6 +183,7 @@ func setup(p: PlayerController) -> void:
 	player = p
 	_build_hud()
 	player.vitals_changed.connect(_on_vitals)
+	player.rpg_changed.connect(_on_rpg)
 	player.inventory_changed.connect(_refresh_hotbar)
 	player.notify_corner.connect(_show_notice)
 	player.mining_progress.connect(_on_mine_prog)
@@ -109,10 +193,31 @@ func setup(p: PlayerController) -> void:
 	player.open_chest.connect(_open_chest)
 	player.open_trade.connect(_open_trade)
 	_on_vitals(player.hp, player.hunger)
+	_on_rpg(player.rpg_level, player.rpg_xp, player.get_xp_needed())
 	_on_mission(player.get_mission_text())
 	_refresh_hotbar()
 
 func _process(delta: float) -> void:
+	# Actualizar barra de Jefe superior cuando haya un Jefe cercano
+	_boss_scan_t -= delta
+	if _boss_scan_t <= 0.0 and boss_panel != null and player != null and is_instance_valid(player):
+		_boss_scan_t = 0.20
+		var active_boss: VoxelMob = null
+		for bn in get_tree().get_nodes_in_group("boss_mob"):
+			if bn is VoxelMob:
+				var bm := bn as VoxelMob
+				if bm.state != VoxelMob.FSM.DEAD and bm.global_position.distance_to(player.global_position) < 36.0:
+					active_boss = bm
+					break
+		if active_boss != null:
+			boss_panel.visible = true
+			if boss_name_lbl != null:
+				boss_name_lbl.text = "GUARDIÁN DE PRISMA" if active_boss.mob_type == "prism_guardian" else "SYLVAROK · GUARDIÁN ANTIGUO"
+			if boss_hp_bar != null:
+				boss_hp_bar.max_value = active_boss.max_hp
+				boss_hp_bar.value = active_boss.hp
+		else:
+			boss_panel.visible = false
 	if _notice_timer > 0.0:
 		_notice_timer -= delta
 		if _notice_timer <= 0.0 and corner_lbl != null:
@@ -134,6 +239,7 @@ func _process(delta: float) -> void:
 				furnace_prog_bar.value = 0.0
 			if player != null:
 				player.add_item(out_id, out_qty)
+				player.add_xp(15)
 				GameState.play_sfx("cook")
 				_show_notice("Fundido: " + out_lbl)
 				if out_id == 41 or out_id == 26:
@@ -151,16 +257,16 @@ func _build_hud() -> void:
 
 	# Mira central minimalista
 	var cross_h := ColorRect.new()
-	cross_h.color = Color(0.95, 0.91, 0.86, 0.85)
+	cross_h.color = Color(0.95, 0.91, 0.86, 0.88)
 	cross_h.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	cross_h.offset_left = -7; cross_h.offset_right = 7; cross_h.offset_top = -1; cross_h.offset_bottom = 1
+	cross_h.offset_left = -8; cross_h.offset_right = 8; cross_h.offset_top = -1; cross_h.offset_bottom = 1
 	cross_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_h)
 
 	var cross_v := ColorRect.new()
-	cross_v.color = Color(0.95, 0.91, 0.86, 0.85)
+	cross_v.color = Color(0.95, 0.91, 0.86, 0.88)
 	cross_v.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	cross_v.offset_left = -1; cross_v.offset_right = 1; cross_v.offset_top = -7; cross_v.offset_bottom = 7
+	cross_v.offset_left = -1; cross_v.offset_right = 1; cross_v.offset_top = -8; cross_v.offset_bottom = 8
 	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_v)
 
@@ -168,9 +274,9 @@ func _build_hud() -> void:
 	mine_bar = ProgressBar.new()
 	mine_bar.show_percentage = false
 	mine_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	mine_bar.offset_left = -34; mine_bar.offset_right = 34; mine_bar.offset_top = 14; mine_bar.offset_bottom = 22
+	mine_bar.offset_left = -38; mine_bar.offset_right = 38; mine_bar.offset_top = 15; mine_bar.offset_bottom = 24
 	var mb_bg := StyleBoxFlat.new()
-	mb_bg.bg_color = Color(0.05, 0.07, 0.12, 0.78)
+	mb_bg.bg_color = Color(0.05, 0.07, 0.12, 0.80)
 	mb_bg.set_corner_radius_all(4)
 	mine_bar.add_theme_stylebox_override("background", mb_bg)
 	var mb_fill := StyleBoxFlat.new()
@@ -181,43 +287,119 @@ func _build_hud() -> void:
 	mine_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mine_bar)
 
-	# Esquina superior izquierda: Minimapa en tiempo real + Coordenadas
+	# Barra de Jefe superior (oculta hasta entrar en combate con Guardián de Prisma / Sylvarok)
+	boss_panel = PanelContainer.new()
+	boss_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	boss_panel.offset_left = -195; boss_panel.offset_right = 195
+	boss_panel.offset_top = 14; boss_panel.offset_bottom = 66
+	boss_panel.visible = false
+	boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bsb := StyleBoxFlat.new()
+	bsb.bg_color = Color(0.06, 0.08, 0.16, 0.88)
+	bsb.border_color = Color("#46FFF4")
+	bsb.set_border_width_all(2)
+	bsb.set_corner_radius_all(12)
+	bsb.set_content_margin_all(6)
+	boss_panel.add_theme_stylebox_override("panel", bsb)
+	root.add_child(boss_panel)
+
+	var bvb := VBoxContainer.new()
+	bvb.add_theme_constant_override("separation", 3)
+	bvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_panel.add_child(bvb)
+
+	boss_name_lbl = Label.new()
+	boss_name_lbl.text = "GUARDIÁN DE PRISMA"
+	boss_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_name_lbl.add_theme_font_size_override("font_size", 13)
+	boss_name_lbl.add_theme_color_override("font_color", Color("#78FFF6"))
+	boss_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bvb.add_child(boss_name_lbl)
+
+	boss_hp_bar = ProgressBar.new()
+	boss_hp_bar.custom_minimum_size = Vector2(360, 14)
+	boss_hp_bar.show_percentage = false
+	boss_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bh_bg := StyleBoxFlat.new()
+	bh_bg.bg_color = Color(0.14, 0.06, 0.14, 0.90)
+	bh_bg.set_corner_radius_all(5)
+	boss_hp_bar.add_theme_stylebox_override("background", bh_bg)
+	var bh_f := StyleBoxFlat.new()
+	bh_f.bg_color = Color("#D838C8")
+	bh_f.set_corner_radius_all(5)
+	boss_hp_bar.add_theme_stylebox_override("fill", bh_f)
+	bvb.add_child(boss_hp_bar)
+
+	# Nivel RPG y Barra de XP limpia sobre la hotbar
+	var xp_row := HBoxContainer.new()
+	xp_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	xp_row.offset_left = -125; xp_row.offset_right = 125
+	xp_row.offset_top = -124; xp_row.offset_bottom = -104
+	xp_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	xp_row.add_theme_constant_override("separation", 6)
+	xp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(xp_row)
+
+	lvl_lbl = Label.new()
+	lvl_lbl.text = "Nv.1"
+	lvl_lbl.add_theme_font_size_override("font_size", 12)
+	lvl_lbl.add_theme_color_override("font_color", Color("#72F6C8"))
+	lvl_lbl.add_theme_color_override("font_shadow_color", Color.BLACK)
+	lvl_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xp_row.add_child(lvl_lbl)
+
+	xp_bar = ProgressBar.new()
+	xp_bar.custom_minimum_size = Vector2(180, 9)
+	xp_bar.show_percentage = false
+	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var xbg := StyleBoxFlat.new()
+	xbg.bg_color = Color(0.05, 0.08, 0.14, 0.78)
+	xbg.set_corner_radius_all(4)
+	xp_bar.add_theme_stylebox_override("background", xbg)
+	var xf := StyleBoxFlat.new()
+	xf.bg_color = Color("#38E8A8")
+	xf.set_corner_radius_all(4)
+	xp_bar.add_theme_stylebox_override("fill", xf)
+	xp_row.add_child(xp_bar)
+
+	# Esquina superior izquierda: Minimapa 2x grande (176x202 px) + Coordenadas
 	minimap = Minimap.new()
 	minimap.player = player
 	minimap.position = Vector2(14, 12)
 	root.add_child(minimap)
 
-	# Misión discreta Día 1 + Notificación junto al minimapa
+	# Misión discreta + Notificación a la derecha del minimapa grande
 	mission_lbl = Label.new()
-	mission_lbl.position = Vector2(134, 14)
-	mission_lbl.add_theme_font_size_override("font_size", 12)
+	mission_lbl.position = Vector2(200, 16)
+	mission_lbl.add_theme_font_size_override("font_size", 13)
 	mission_lbl.add_theme_color_override("font_color", Color("#DDF6F2"))
-	mission_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.92))
+	mission_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.94))
 	mission_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	mission_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mission_lbl)
 
 	corner_lbl = Label.new()
-	corner_lbl.position = Vector2(134, 34)
-	corner_lbl.add_theme_font_size_override("font_size", 14)
+	corner_lbl.position = Vector2(200, 40)
+	corner_lbl.add_theme_font_size_override("font_size", 15)
 	corner_lbl.add_theme_color_override("font_color", Color("#FFE07A"))
-	corner_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.95))
+	corner_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.96))
 	corner_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	corner_lbl.visible = false
 	corner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(corner_lbl)
 
-	# Esquina superior derecha: Botón PAUSA / AJUSTES grande y visible (58x58 px) + Creativo
+	# Esquina superior derecha: Botón PAUSA / AJUSTES moderno biselado de 72x72 px
 	var top_r := HBoxContainer.new()
 	top_r.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	top_r.offset_left = -260; top_r.offset_right = -14; top_r.offset_top = 12; top_r.offset_bottom = 72
+	top_r.offset_left = -310; top_r.offset_right = -18; top_r.offset_top = 14; top_r.offset_bottom = 88
 	top_r.alignment = BoxContainer.ALIGNMENT_END
-	top_r.add_theme_constant_override("separation", 8)
+	top_r.add_theme_constant_override("separation", 10)
 	root.add_child(top_r)
 
 	if GameState.creative_mode:
 		var b_fly := _pill_btn("Volar")
-		b_fly.custom_minimum_size = Vector2(68, 44)
+		b_fly.custom_minimum_size = Vector2(76, 52)
+		b_fly.add_theme_font_size_override("font_size", 14)
 		b_fly.pressed.connect(func() -> void:
 			var on: bool = player.toggle_fly()
 			b_fly.modulate = Color("#2EC4B6") if on else Color.WHITE
@@ -225,7 +407,8 @@ func _build_hud() -> void:
 		top_r.add_child(b_fly)
 
 		var b_blocks := _pill_btn("Bloques")
-		b_blocks.custom_minimum_size = Vector2(74, 44)
+		b_blocks.custom_minimum_size = Vector2(84, 52)
+		b_blocks.add_theme_font_size_override("font_size", 14)
 		b_blocks.pressed.connect(func() -> void:
 			if creative_panel != null:
 				creative_panel.visible = not creative_panel.visible
@@ -233,40 +416,48 @@ func _build_hud() -> void:
 		top_r.add_child(b_blocks)
 
 	var b_pause := Button.new()
-	b_pause.text = "⚙ ⏸"
-	b_pause.custom_minimum_size = Vector2(58, 58)
-	b_pause.add_theme_font_size_override("font_size", 18)
+	b_pause.text = "⚙"
+	b_pause.custom_minimum_size = Vector2(72, 72)
+	b_pause.add_theme_font_size_override("font_size", 34)
+	b_pause.add_theme_color_override("font_color", Color("#FFF6E5"))
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.08, 0.12, 0.22, 0.82)
+	psb.bg_color = Color(0.08, 0.12, 0.22, 0.88)
 	psb.border_color = Color("#F4B942")
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(14)
+	psb.set_border_width_all(3)
+	psb.set_corner_radius_all(18)
+	psb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	psb.shadow_size = 6
+	psb.shadow_offset = Vector2(0, 3)
 	b_pause.add_theme_stylebox_override("normal", psb)
 	var psb_p := psb.duplicate() as StyleBoxFlat
-	psb_p.bg_color = Color(0.18, 0.24, 0.36, 0.92)
+	psb_p.bg_color = Color(0.18, 0.25, 0.38, 0.96)
+	psb_p.border_color = Color("#FFE088")
 	b_pause.add_theme_stylebox_override("hover", psb_p)
 	b_pause.add_theme_stylebox_override("pressed", psb_p)
+	b_pause.pivot_offset = Vector2(36, 36)
+	b_pause.button_down.connect(func() -> void: b_pause.scale = Vector2(0.92, 0.92))
+	b_pause.button_up.connect(func() -> void: b_pause.scale = Vector2.ONE)
 	b_pause.pressed.connect(_toggle_pause)
 	top_r.add_child(b_pause)
 
-	# Joystick grande (~1.4x: 154x154 px) a la izquierda
+	# Joystick izquierdo 2.8x más grande (220x220 px)
 	var joy := VirtualJoystick.new()
 	joy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	joy.offset_left = 20; joy.offset_right = 174; joy.offset_top = -174; joy.offset_bottom = -20
+	joy.offset_left = 20; joy.offset_right = 240; joy.offset_top = -240; joy.offset_bottom = -20
 	joy.moved.connect(player.set_joystick)
 	root.add_child(joy)
 
-	# Botones circulares grandes (68-76 px) bien separados para pulgar derecho
-	var b_mine := _circle_btn("⛏\nMinar", Vector2(-188, -184), 74, Color(0.75, 0.26, 0.24, 0.56), Color("#F28866"))
+	# Botones circulares derechos 2.5x-3x más grandes (104-114 px) en arco ergonómico
+	var b_mine := _circle_btn("⛏\nMinar", Vector2(-252, -234), 114, Color(0.76, 0.24, 0.22, 0.68), Color("#FF9470"))
 	b_mine.button_down.connect(player.start_mine_or_attack)
 	b_mine.button_up.connect(player.stop_mine)
 	root.add_child(b_mine)
 
-	var b_place := _circle_btn("▣\nUsar", Vector2(-96, -196), 74, Color(0.14, 0.52, 0.56, 0.56), Color("#46E2D6"))
+	var b_place := _circle_btn("▣\nUsar", Vector2(-128, -248), 112, Color(0.12, 0.54, 0.58, 0.68), Color("#46F0E2"))
 	b_place.pressed.connect(player.trigger_place_or_use)
 	root.add_child(b_place)
 
-	var b_jump := _circle_btn("▲\nSaltar", Vector2(-96, -102), 76, Color(0.22, 0.58, 0.28, 0.58), Color("#7CE070"))
+	var b_jump := _circle_btn("▲\nSaltar", Vector2(-130, -126), 114, Color(0.20, 0.60, 0.28, 0.72), Color("#86EE78"))
 	b_jump.button_down.connect(func() -> void:
 		player.fly_up_held = true
 		player.trigger_jump()
@@ -274,7 +465,7 @@ func _build_hud() -> void:
 	b_jump.button_up.connect(func() -> void: player.fly_up_held = false)
 	root.add_child(b_jump)
 
-	var b_crouch := _circle_btn("▼\nAgach", Vector2(-186, -94), 68, Color(0.12, 0.16, 0.26, 0.58), Color(0.92, 0.90, 0.86, 0.52))
+	var b_crouch := _circle_btn("▼\nAgach", Vector2(-246, -114), 104, Color(0.12, 0.16, 0.26, 0.70), Color(0.92, 0.90, 0.86, 0.64))
 	b_crouch.button_down.connect(func() -> void: player.fly_down_held = true)
 	b_crouch.button_up.connect(func() -> void: player.fly_down_held = false)
 	b_crouch.pressed.connect(func() -> void:
@@ -283,7 +474,7 @@ func _build_hud() -> void:
 	)
 	root.add_child(b_crouch)
 
-	var b_craft := _circle_btn("⚒\nCraft", Vector2(-272, -112), 68, Color(0.46, 0.30, 0.14, 0.62), Color("#F4B942"))
+	var b_craft := _circle_btn("⚒\nCraft", Vector2(-362, -148), 104, Color(0.50, 0.32, 0.12, 0.74), Color("#F4B942"))
 	b_craft.pressed.connect(_open_craft)
 	root.add_child(b_craft)
 
@@ -352,10 +543,10 @@ func _pill_btn(txt: String) -> Button:
 	b.text = txt
 	b.add_theme_font_size_override("font_size", 12)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.15, 0.65)
-	sb.border_color = Color(0.95, 0.91, 0.86, 0.32)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
+	sb.bg_color = Color(0.06, 0.08, 0.15, 0.72)
+	sb.border_color = Color(0.95, 0.91, 0.86, 0.36)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(5)
 	b.add_theme_stylebox_override("normal", sb)
 	return b
@@ -368,17 +559,24 @@ func _circle_btn(txt: String, br_offset: Vector2, diam: int, bg: Color, border: 
 	b.offset_top = br_offset.y
 	b.offset_right = br_offset.x + float(diam)
 	b.offset_bottom = br_offset.y + float(diam)
-	b.add_theme_font_size_override("font_size", 12)
+	b.pivot_offset = Vector2(float(diam) * 0.5, float(diam) * 0.5)
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_color_override("font_color", Color("#FFF8EC"))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
-	sb.set_border_width_all(2)
+	sb.set_border_width_all(3)
 	sb.set_corner_radius_all(diam / 2)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(0, 3)
 	b.add_theme_stylebox_override("normal", sb)
 	var sb_p := sb.duplicate() as StyleBoxFlat
-	sb_p.bg_color = border * Color(1.0, 1.0, 1.0, 0.62)
+	sb_p.bg_color = border * Color(1.0, 1.0, 1.0, 0.78)
 	b.add_theme_stylebox_override("hover", sb_p)
 	b.add_theme_stylebox_override("pressed", sb_p)
+	b.button_down.connect(func() -> void: b.scale = Vector2(0.90, 0.90))
+	b.button_up.connect(func() -> void: b.scale = Vector2.ONE)
 	return b
 
 func _refresh_hotbar() -> void:
@@ -401,7 +599,7 @@ func _refresh_hotbar() -> void:
 		b.custom_minimum_size = Vector2(48, 48)
 		var is_sel: bool = (i == player.selected_slot)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.11, 0.19, 0.80 if is_sel else 0.58)
+		sb.bg_color = Color(0.08, 0.11, 0.19, 0.82 if is_sel else 0.58)
 		sb.border_color = Color("#F4B942") if is_sel else Color(0.92, 0.90, 0.86, 0.25)
 		sb.set_border_width_all(3 if is_sel else 1)
 		sb.set_corner_radius_all(10)
@@ -448,8 +646,8 @@ func _build_modals(root: Control) -> void:
 	# 1. Panel Pausa / Ajustes
 	pause_panel = PanelContainer.new()
 	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pause_panel.offset_left = -200; pause_panel.offset_right = 200
-	pause_panel.offset_top = -172; pause_panel.offset_bottom = 172
+	pause_panel.offset_left = -210; pause_panel.offset_right = 210
+	pause_panel.offset_top = -225; pause_panel.offset_bottom = 225
 	pause_panel.visible = false
 	_style_modal(pause_panel, Color("#2EC4B6"))
 	root.add_child(pause_panel)
@@ -458,7 +656,8 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.3"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.5"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
 
@@ -469,6 +668,22 @@ func _build_modals(root: Control) -> void:
 	sl.value = GameState.touch_sensitivity
 	sl.value_changed.connect(func(v: float) -> void: GameState.touch_sensitivity = v)
 	pv.add_child(sl)
+
+	var mus_lbl := Label.new(); mus_lbl.text = "Volumen Música"
+	pv.add_child(mus_lbl)
+	var sl_mus := HSlider.new()
+	sl_mus.min_value = 0.0; sl_mus.max_value = 1.0; sl_mus.step = 0.05
+	sl_mus.value = GameState.music_volume
+	sl_mus.value_changed.connect(func(v: float) -> void: GameState.music_volume = v)
+	pv.add_child(sl_mus)
+
+	var sfx_lbl := Label.new(); sfx_lbl.text = "Volumen Efectos"
+	pv.add_child(sfx_lbl)
+	var sl_sfx := HSlider.new()
+	sl_sfx.min_value = 0.0; sl_sfx.max_value = 1.0; sl_sfx.step = 0.05
+	sl_sfx.value = GameState.sfx_volume
+	sl_sfx.value_changed.connect(func(v: float) -> void: GameState.sfx_volume = v)
+	pv.add_child(sl_sfx)
 
 	var vd_row := HBoxContainer.new(); vd_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vd_row.add_theme_constant_override("separation", 6)
@@ -510,11 +725,11 @@ func _build_modals(root: Control) -> void:
 	)
 	pv.add_child(b_menu)
 
-	# 2. Panel Crafteo Categorizado + Mochila
+	# 2. Panel Crafteo Categorizado Completo + Mochila
 	craft_panel = PanelContainer.new()
 	craft_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	craft_panel.offset_left = -265; craft_panel.offset_right = 265
-	craft_panel.offset_top = -185; craft_panel.offset_bottom = 185
+	craft_panel.offset_left = -315; craft_panel.offset_right = 315
+	craft_panel.offset_top = -220; craft_panel.offset_bottom = 220
 	craft_panel.visible = false
 	_style_modal(craft_panel, Color("#F4B942"))
 	root.add_child(craft_panel)
@@ -522,19 +737,22 @@ func _build_modals(root: Control) -> void:
 	var cv := VBoxContainer.new()
 	cv.add_theme_constant_override("separation", 6)
 	craft_panel.add_child(cv)
-	var ct := Label.new(); ct.text = "MESA DE CRAFTEO E INVENTARIO"; ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ct.add_theme_color_override("font_color", Color("#F4B942"))
-	cv.add_child(ct)
+	craft_title_lbl = Label.new()
+	craft_title_lbl.text = "MESA DE CRAFTEO · %d RECETAS" % RECIPES.size()
+	craft_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	craft_title_lbl.add_theme_font_size_override("font_size", 15)
+	craft_title_lbl.add_theme_color_override("font_color", Color("#F4B942"))
+	cv.add_child(craft_title_lbl)
 
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 4)
+	tabs.add_theme_constant_override("separation", 5)
 	cv.add_child(tabs)
 	var cats: Array = [
+		["blocks", "Construcc."],
 		["tools", "Armas/Herr."],
-		["blocks", "Metal/Bloq."],
+		["survival", "Armad./Sup."],
 		["furniture", "Muebles"],
-		["survival", "Superviv."],
 		["bag", "Mochila"]
 	]
 	for c_raw in cats:
@@ -542,30 +760,35 @@ func _build_modals(root: Control) -> void:
 		var ck: String = str(c_pair[0])
 		var tb := Button.new()
 		tb.text = str(c_pair[1])
-		tb.add_theme_font_size_override("font_size", 11)
+		tb.custom_minimum_size = Vector2(108, 32)
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(func() -> void:
 			craft_cat = ck
 			_populate_craft()
 		)
 		tabs.add_child(tb)
+		craft_tab_btns[ck] = tb
 
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(495, 245)
+	sc.custom_minimum_size = Vector2(596, 300)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cv.add_child(sc)
 	craft_list = VBoxContainer.new()
 	craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	craft_list.add_theme_constant_override("separation", 5)
+	craft_list.add_theme_constant_override("separation", 6)
 	sc.add_child(craft_list)
 
-	var c_close := Button.new(); c_close.text = "Cerrar"
+	var c_close := Button.new()
+	c_close.text = "Cerrar"
+	c_close.custom_minimum_size = Vector2(0, 34)
 	c_close.pressed.connect(func() -> void: craft_panel.visible = false)
 	cv.add_child(c_close)
 
 	# 3. Panel Horno Metalúrgico (Fundición Pura + Aleaciones Químicas)
 	furnace_panel = PanelContainer.new()
 	furnace_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	furnace_panel.offset_left = -265; furnace_panel.offset_right = 265
-	furnace_panel.offset_top = -185; furnace_panel.offset_bottom = 185
+	furnace_panel.offset_left = -280; furnace_panel.offset_right = 280
+	furnace_panel.offset_top = -195; furnace_panel.offset_bottom = 195
 	furnace_panel.visible = false
 	_style_modal(furnace_panel, Color("#FF7A28"))
 	root.add_child(furnace_panel)
@@ -584,11 +807,11 @@ func _build_modals(root: Control) -> void:
 	fv.add_child(furnace_status_lbl)
 
 	furnace_prog_bar = _vital_bar(Color("#FF8A2B"))
-	furnace_prog_bar.custom_minimum_size = Vector2(460, 12)
+	furnace_prog_bar.custom_minimum_size = Vector2(490, 12)
 	fv.add_child(furnace_prog_bar)
 
 	var fsc := ScrollContainer.new()
-	fsc.custom_minimum_size = Vector2(495, 225)
+	fsc.custom_minimum_size = Vector2(525, 240)
 	fv.add_child(fsc)
 	furnace_list = VBoxContainer.new()
 	furnace_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -659,12 +882,12 @@ func _build_modals(root: Control) -> void:
 	tr_close.pressed.connect(func() -> void: trade_panel.visible = false)
 	trv.add_child(tr_close)
 
-	# 6. Selector Creativo v2.1
+	# 6. Selector Creativo v2.5
 	if GameState.creative_mode:
 		creative_panel = PanelContainer.new()
 		creative_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		creative_panel.offset_left = -245; creative_panel.offset_right = 245
-		creative_panel.offset_top = -165; creative_panel.offset_bottom = 165
+		creative_panel.offset_left = -270; creative_panel.offset_right = 270
+		creative_panel.offset_top = -185; creative_panel.offset_bottom = 185
 		creative_panel.visible = false
 		_style_modal(creative_panel, Color("#2EC4B6"))
 		root.add_child(creative_panel)
@@ -672,33 +895,35 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.3"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.5"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
-		crsc.custom_minimum_size = Vector2(455, 240)
+		crsc.custom_minimum_size = Vector2(505, 275)
 		crv.add_child(crsc)
 		var grid := GridContainer.new()
-		grid.columns = 6
+		grid.columns = 7
 		grid.add_theme_constant_override("h_separation", 6)
 		grid.add_theme_constant_override("v_separation", 6)
 		crsc.add_child(grid)
 
 		var all_ids: Array[int] = [
-			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 53, 29,
-			90, 91, 92, 93, 94, 95, 96, 55, 56, 88, 66, 76, 86,
-			30, 41, 42, 50, 51, 52
+			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 53, 29, 109,
+			90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
+			103, 104, 105, 106, 107, 108, 55, 56, 88, 126, 127, 128,
+			66, 68, 76, 78, 86, 89, 115, 125, 142, 143, 144, 145,
+			30, 31, 32, 34, 41, 42, 44, 50, 51, 52, 26, 146
 		]
 		for bid: int in all_ids:
 			var ib := Button.new()
-			ib.custom_minimum_size = Vector2(64, 48)
+			ib.custom_minimum_size = Vector2(62, 48)
 			var ic := TextureRect.new()
 			ic.texture = TexFactory.get_item_icon(bid)
 			ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			ic.offset_left = 12; ic.offset_right = -12; ic.offset_top = 5; ic.offset_bottom = -5
+			ic.offset_left = 10; ic.offset_right = -10; ic.offset_top = 5; ic.offset_bottom = -5
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			ib.add_child(ic)
 			var target_id: int = bid
@@ -722,10 +947,15 @@ func _populate_craft() -> void:
 	for c in craft_list.get_children():
 		c.queue_free()
 
+	# Resaltar pestaña activa
+	for k in craft_tab_btns.keys():
+		var tb: Button = craft_tab_btns[k]
+		tb.modulate = Color("#F4B942") if str(k) == craft_cat else Color.WHITE
+
 	if craft_cat == "bag":
 		var info_l := Label.new()
 		info_l.text = "Toca un ítem de la mochila para equiparlo en tu slot activo:"
-		info_l.add_theme_font_size_override("font_size", 11)
+		info_l.add_theme_font_size_override("font_size", 12)
 		craft_list.add_child(info_l)
 		var any_bag: bool = false
 		for i in range(7, player.inventory.size()):
@@ -742,7 +972,7 @@ func _populate_craft() -> void:
 				ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				ic.custom_minimum_size = Vector2(30, 30)
+				ic.custom_minimum_size = Vector2(32, 32)
 				row.add_child(ic)
 				var slot_i: int = i
 				var b := Button.new()
@@ -778,13 +1008,42 @@ func _populate_craft() -> void:
 		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(32, 32)
+		ic.custom_minimum_size = Vector2(34, 34)
 		row.add_child(ic)
 
+		var info_col := VBoxContainer.new()
+		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.add_theme_constant_override("separation", 1)
+		row.add_child(info_col)
+
+		var name_l := Label.new()
+		name_l.text = str(rec["label"])
+		name_l.add_theme_font_size_override("font_size", 13)
+		name_l.add_theme_color_override("font_color", Color("#FFF6E5") if can else Color("#A5B0C2"))
+		info_col.add_child(name_l)
+
+		var req_row := HBoxContainer.new()
+		req_row.add_theme_constant_override("separation", 8)
+		info_col.add_child(req_row)
+
+		for pair_raw in cost_list:
+			var pair: Array = pair_raw
+			var req_id: int = int(pair[0])
+			var req_qty: int = int(pair[1])
+			var have: int = player.count_item(req_id)
+			var sym: String = ElementsDB.get_symbol_for_item(req_id)
+			var tag: String = sym if sym != "" else TexFactory.get_item_name(req_id).substr(0, 10)
+			var rl := Label.new()
+			rl.text = "%s: %d/%d" % [tag, have, req_qty]
+			rl.add_theme_font_size_override("font_size", 11)
+			rl.add_theme_color_override("font_color", Color("#6CE67A") if have >= req_qty else Color("#F26C6C"))
+			req_row.add_child(rl)
+
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(185, 34)
-		b.text = str(rec["label"])
+		b.custom_minimum_size = Vector2(96, 34)
+		b.text = "Craftear"
 		b.disabled = not can
+		b.modulate = Color("#7CE070") if can else Color(0.75, 0.75, 0.80)
 		b.pressed.connect(func() -> void:
 			var costs: Array = rec["cost"]
 			for p_raw in costs:
@@ -799,20 +1058,6 @@ func _populate_craft() -> void:
 			_populate_craft()
 		)
 		row.add_child(b)
-
-		# Contadores de recursos en vivo (verde si alcanza, rojo si falta)
-		for pair_raw in cost_list:
-			var pair: Array = pair_raw
-			var req_id: int = int(pair[0])
-			var req_qty: int = int(pair[1])
-			var have: int = player.count_item(req_id)
-			var sym: String = ElementsDB.get_symbol_for_item(req_id)
-			var tag: String = sym if sym != "" else TexFactory.get_item_name(req_id).substr(0, 8)
-			var rl := Label.new()
-			rl.text = "%s: %d/%d" % [tag, have, req_qty]
-			rl.add_theme_font_size_override("font_size", 11)
-			rl.add_theme_color_override("font_color", Color("#6CE67A") if have >= req_qty else Color("#F26C6C"))
-			row.add_child(rl)
 
 func _find_available_fuel() -> int:
 	if player == null:
@@ -862,7 +1107,7 @@ func _populate_furnace() -> void:
 		row.add_child(ic)
 
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(210, 32)
+		b.custom_minimum_size = Vector2(215, 32)
 		b.text = str(rec["label"])
 		b.disabled = not can
 		b.pressed.connect(func() -> void:
@@ -1004,10 +1249,14 @@ func _toggle_pause() -> void:
 	if pause_panel == null:
 		return
 	pause_panel.visible = not pause_panel.visible
+	if pause_panel.visible and player != null:
+		player.save_progress(true)
 	get_tree().paused = pause_panel.visible
 
 func _on_vitals(h: float, hg: float) -> void:
 	if hp_bar != null:
+		if player != null:
+			hp_bar.max_value = player.max_hp
 		hp_bar.value = h
 	if hunger_bar != null:
 		hunger_bar.value = hg
@@ -1026,3 +1275,10 @@ func _show_notice(msg: String) -> void:
 		corner_lbl.text = msg
 		corner_lbl.visible = true
 		_notice_timer = 3.0
+
+func _on_rpg(lvl: int, xp: int, xp_need: int) -> void:
+	if lvl_lbl != null:
+		lvl_lbl.text = "Nv.%d" % lvl
+	if xp_bar != null:
+		xp_bar.max_value = float(maxi(1, xp_need))
+		xp_bar.value = float(xp)

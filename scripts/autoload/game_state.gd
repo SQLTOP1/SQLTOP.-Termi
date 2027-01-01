@@ -1,38 +1,221 @@
 extends Node
 
-const SAVE_PATH := "user://save_world.dat"
+const LEGACY_SAVE_PATH := "user://save_world.dat"
+const WORLDS_INDEX_PATH := "user://worlds_index.dat"
+const WORLDS_DIR := "user://worlds"
 
 var touch_sensitivity: float = 0.0048
-var view_distance_chunks: int = 3 # 2 = Bajo, 3 = Medio, 4 = Alto
-var shadows_enabled: bool = true
+var view_distance_chunks: int = 2 # 2 = Fluido móvil, 3 = Medio, 4 = Alto
+var shadows_enabled: bool = false
+var music_volume: float = 0.72
+var sfx_volume: float = 0.85
 var creative_mode: bool = false
 var load_existing_save: bool = false
 var time_of_day: float = 0.28 # 0.0 = medianoche, 0.25 = amanecer, 0.5 = mediodía, 0.75 = atardecer
 
-var _sfx_pool: Array[AudioStreamPlayer] = []
-var _sfx_idx: int = 0
+var active_world_id: String = "world_default"
+var active_world_name: String = "Valle de Terralum"
+var world_seed: int = 42026
+
+var sound: SoundManager = null
 
 func _ready() -> void:
-	for i in range(4):
-		var ap := AudioStreamPlayer.new()
-		add_child(ap)
-		_sfx_pool.append(ap)
+	sound = SoundManager.new()
+	add_child(sound)
+	_ensure_worlds_dir()
+	_migrate_legacy_save_if_needed()
+
+func _ensure_worlds_dir() -> void:
+	var abs_dir: String = ProjectSettings.globalize_path(WORLDS_DIR)
+	if not DirAccess.dir_exists_absolute(abs_dir):
+		DirAccess.make_dir_recursive_absolute(abs_dir)
+
+func _migrate_legacy_save_if_needed() -> void:
+	if FileAccess.file_exists(WORLDS_INDEX_PATH):
+		return
+	if not FileAccess.file_exists(LEGACY_SAVE_PATH):
+		return
+	var f := FileAccess.open(LEGACY_SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var d: Variant = f.get_var(false)
+	f.close()
+	if not (d is Dictionary):
+		return
+	var legacy_dict: Dictionary = d as Dictionary
+	var wid: String = "world_legacy"
+	var entry: Dictionary = {
+		"id": wid,
+		"name": "Mundo Guardado",
+		"seed": 42026,
+		"creative": bool(legacy_dict.get("creative", false)),
+		"date": _now_date_str(),
+		"level": int(legacy_dict.get("rpg_level", 1)),
+		"updated_at": int(Time.get_unix_time_from_system())
+	}
+	var wf := FileAccess.open(_world_file_path(wid), FileAccess.WRITE)
+	if wf != null:
+		wf.store_var(legacy_dict, false)
+		wf.close()
+	_save_worlds_index([entry])
+
+func _world_file_path(wid: String) -> String:
+	return "%s/%s.dat" % [WORLDS_DIR, wid]
+
+func _now_date_str() -> String:
+	var dt: Dictionary = Time.get_datetime_dict_from_system()
+	return "%02d/%02d/%04d %02d:%02d" % [
+		int(dt.get("day", 1)),
+		int(dt.get("month", 1)),
+		int(dt.get("year", 2026)),
+		int(dt.get("hour", 12)),
+		int(dt.get("minute", 0))
+	]
+
+func _load_worlds_index() -> Array:
+	if not FileAccess.file_exists(WORLDS_INDEX_PATH):
+		return []
+	var f := FileAccess.open(WORLDS_INDEX_PATH, FileAccess.READ)
+	if f == null:
+		return []
+	var raw: Variant = f.get_var(false)
+	f.close()
+	if raw is Array:
+		return raw as Array
+	return []
+
+func _save_worlds_index(arr: Array) -> void:
+	var f := FileAccess.open(WORLDS_INDEX_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_var(arr, false)
+	f.close()
+
+func list_worlds() -> Array:
+	var arr: Array = _load_worlds_index()
+	arr.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var da: Dictionary = a as Dictionary if a is Dictionary else {}
+		var db: Dictionary = b as Dictionary if b is Dictionary else {}
+		return int(da.get("updated_at", 0)) > int(db.get("updated_at", 0))
+	)
+	return arr
 
 func has_saved_world() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	return list_worlds().size() > 0 or FileAccess.file_exists(LEGACY_SAVE_PATH)
+
+func create_new_world(wname: String, is_creative: bool, seed_text: String) -> String:
+	_ensure_worlds_dir()
+	var clean_name: String = wname.strip_edges()
+	if clean_name.is_empty():
+		clean_name = "Mundo %d" % (list_worlds().size() + 1)
+	var clean_seed: String = seed_text.strip_edges()
+	var parsed_seed: int = 0
+	if clean_seed.is_empty():
+		parsed_seed = randi_range(100000, 999999)
+	elif clean_seed.is_valid_int():
+		parsed_seed = absi(clean_seed.to_int())
+	else:
+		parsed_seed = absi(clean_seed.hash()) % 9999999
+	if parsed_seed == 0:
+		parsed_seed = 42026
+
+	var wid: String = "w_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)]
+	var entry: Dictionary = {
+		"id": wid,
+		"name": clean_name,
+		"seed": parsed_seed,
+		"creative": is_creative,
+		"date": _now_date_str(),
+		"level": 1,
+		"updated_at": int(Time.get_unix_time_from_system())
+	}
+	var arr: Array = _load_worlds_index()
+	arr.append(entry)
+	_save_worlds_index(arr)
+
+	active_world_id = wid
+	active_world_name = clean_name
+	world_seed = parsed_seed
+	creative_mode = is_creative
+	load_existing_save = false
+	time_of_day = 0.28
+	return wid
+
+func select_world(wid: String) -> bool:
+	var arr: Array = _load_worlds_index()
+	for raw_e in arr:
+		if raw_e is Dictionary:
+			var e: Dictionary = raw_e as Dictionary
+			if String(e.get("id", "")) == wid:
+				active_world_id = wid
+				active_world_name = String(e.get("name", "Mundo"))
+				world_seed = int(e.get("seed", 42026))
+				creative_mode = bool(e.get("creative", false))
+				load_existing_save = FileAccess.file_exists(_world_file_path(wid))
+				return true
+	return false
+
+func delete_world(wid: String) -> void:
+	var arr: Array = _load_worlds_index()
+	var kept: Array = []
+	for raw_e in arr:
+		if raw_e is Dictionary:
+			var e: Dictionary = raw_e as Dictionary
+			if String(e.get("id", "")) != wid:
+				kept.append(e)
+	_save_worlds_index(kept)
+	var path: String = _world_file_path(wid)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func save_world_data(data: Dictionary) -> bool:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	_ensure_worlds_dir()
+	if active_world_id.is_empty():
+		create_new_world("Valle de Terralum", creative_mode, str(world_seed))
+	data["world_id"] = active_world_id
+	data["world_name"] = active_world_name
+	data["world_seed"] = world_seed
+	data["creative"] = creative_mode
+
+	var path: String = _world_file_path(active_world_id)
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_var(data, false)
 	f.close()
+
+	# Actualizar metadatos en el índice de mundos
+	var arr: Array = _load_worlds_index()
+	var found: bool = false
+	for i in range(arr.size()):
+		if arr[i] is Dictionary:
+			var e: Dictionary = arr[i] as Dictionary
+			if String(e.get("id", "")) == active_world_id:
+				e["date"] = _now_date_str()
+				e["updated_at"] = int(Time.get_unix_time_from_system())
+				e["creative"] = creative_mode
+				e["level"] = int(data.get("rpg_level", 1))
+				arr[i] = e
+				found = true
+				break
+	if not found:
+		arr.append({
+			"id": active_world_id,
+			"name": active_world_name,
+			"seed": world_seed,
+			"creative": creative_mode,
+			"date": _now_date_str(),
+			"level": int(data.get("rpg_level", 1)),
+			"updated_at": int(Time.get_unix_time_from_system())
+		})
+	_save_worlds_index(arr)
 	return true
 
 func load_world_data() -> Dictionary:
-	if not FileAccess.file_exists(SAVE_PATH):
+	var path: String = _world_file_path(active_world_id)
+	if not FileAccess.file_exists(path):
 		return {}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return {}
 	var d: Variant = f.get_var(false)
@@ -40,69 +223,12 @@ func load_world_data() -> Dictionary:
 	return d as Dictionary if d is Dictionary else {}
 
 func delete_saved_world() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	delete_world(active_world_id)
 
 func play_sfx(kind: String) -> void:
-	match kind:
-		"step":
-			play_tone(randf_range(95.0, 125.0), 65.0, 0.045, 0.08, true)
-		"swim":
-			play_tone(randf_range(180.0, 240.0), 110.0, 0.09, 0.12, true)
-		"mine":
-			play_tone(randf_range(160.0, 210.0), 95.0, 0.055, 0.14, true)
-		"break":
-			play_tone(145.0, 52.0, 0.11, 0.22, true)
-		"pop":
-			play_tone(480.0, 860.0, 0.07, 0.18, false)
-		"place":
-			play_tone(220.0, 120.0, 0.065, 0.18, true)
-		"hit":
-			play_tone(175.0, 62.0, 0.12, 0.24, true)
-		"jump":
-			play_tone(210.0, 360.0, 0.08, 0.13, false)
-		"eat":
-			play_tone(320.0, 210.0, 0.09, 0.18, true)
-		"craft":
-			play_tone(440.0, 740.0, 0.14, 0.18, false)
-		"cook":
-			play_tone(520.0, 920.0, 0.16, 0.20, true)
-		"timber":
-			play_tone(130.0, 48.0, 0.18, 0.24, true)
-		"meow":
-			play_tone(640.0, 920.0, 0.22, 0.16, false)
-		"sleep":
-			play_tone(360.0, 540.0, 0.30, 0.15, false)
-		_:
-			play_tone(320.0, 420.0, 0.07, 0.15, false)
+	if sound != null:
+		sound.play_sfx(kind)
 
-func play_tone(freq_start: float, freq_end: float, duration: float = 0.09, volume: float = 0.22, add_noise: bool = false) -> void:
-	if _sfx_pool.is_empty():
-		return
-	var sr: int = 22050
-	var sample_count: int = int(float(sr) * duration)
-	if sample_count <= 0:
-		return
-	var pcm := PackedByteArray()
-	pcm.resize(sample_count * 2)
-	var phase: float = 0.0
-	for i in range(sample_count):
-		var t: float = float(i) / float(sample_count)
-		var f: float = lerpf(freq_start, freq_end, t)
-		phase += TAU * f / float(sr)
-		var env: float = (1.0 - t) * volume
-		var wave: float = sin(phase)
-		if add_noise:
-			wave = wave * 0.65 + randf_range(-0.35, 0.35)
-		var s: int = clampi(int(wave * env * 32767.0), -32768, 32767)
-		pcm[i * 2] = s & 0xFF
-		pcm[i * 2 + 1] = (s >> 8) & 0xFF
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = sr
-	wav.stereo = false
-	wav.data = pcm
-	var ap: AudioStreamPlayer = _sfx_pool[_sfx_idx]
-	_sfx_idx = (_sfx_idx + 1) % _sfx_pool.size()
-	ap.stream = wav
-	ap.play()
+func set_ambient_audio(is_night: bool, rain_intensity: float, near_fire: bool) -> void:
+	if sound != null:
+		sound.set_environment_state(is_night, rain_intensity, near_fire)

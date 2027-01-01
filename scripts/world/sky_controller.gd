@@ -9,7 +9,16 @@ var sun_mesh: MeshInstance3D = null
 var moon_mesh: MeshInstance3D = null
 var fireflies: CPUParticles3D = null
 var falling_leaves: CPUParticles3D = null
+var rain_particles: CPUParticles3D = null
+var _leaves_mat: StandardMaterial3D = null
+var _rain_mat: StandardMaterial3D = null
+
 var follow_target: Node3D = null
+var world_ref: VoxelWorld = null
+
+var is_raining: bool = false
+var rain_intensity: float = 0.0
+var _weather_timer: float = 95.0 # Primera lluvia suave tras ~1.5 min de juego
 
 func _ready() -> void:
 	world_env = WorldEnvironment.new()
@@ -27,7 +36,6 @@ func _ready() -> void:
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env_res.ambient_light_energy = 0.44
-	# ACES suave calibrado para evitar pasto blanco/quemado al mediodía
 	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env_res.tonemap_exposure = 0.88
 	env_res.tonemap_white = 1.2
@@ -49,12 +57,37 @@ func _ready() -> void:
 	add_child(moon_mesh)
 
 	# Luciérnagas ambientales al atardecer y noche
-	fireflies = _make_ambient_particles(18, 3.8, Color("#FFE870"), Vector3(0.0, 0.25, 0.0), Vector3(0.08, 0.08, 0.08), true)
+	fireflies = _make_ambient_particles(16, 3.8, Color("#FFE870"), Vector3(0.0, 0.25, 0.0), Vector3(0.08, 0.08, 0.08), true)
 	add_child(fireflies)
 
-	# Hojas cayendo suavemente de día
-	falling_leaves = _make_ambient_particles(14, 4.6, Color("#5A9446"), Vector3(0.35, -0.85, 0.2), Vector3(0.11, 0.03, 0.11), false)
+	# Hojas cayendo suavemente de día (se tiñen de dorado/naranja en Bosque Otoñal)
+	falling_leaves = _make_ambient_particles(16, 4.4, Color("#5A9446"), Vector3(0.35, -0.85, 0.2), Vector3(0.12, 0.03, 0.12), false)
+	var lbm := falling_leaves.mesh as BoxMesh
+	if lbm != null:
+		_leaves_mat = lbm.material as StandardMaterial3D
 	add_child(falling_leaves)
+
+	# Lluvia ligera dinámica (solo 52 partículas alrededor del jugador = 0 impacto en FPS)
+	rain_particles = CPUParticles3D.new()
+	rain_particles.amount = 52
+	rain_particles.lifetime = 0.85
+	rain_particles.emitting = false
+	rain_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain_particles.emission_box_extents = Vector3(11.0, 2.0, 11.0)
+	rain_particles.direction = Vector3(0.0, -1.0, 0.0)
+	rain_particles.spread = 4.0
+	rain_particles.initial_velocity_min = 12.0
+	rain_particles.initial_velocity_max = 15.0
+	rain_particles.gravity = Vector3(0.0, -12.0, 0.0)
+	var rbm := BoxMesh.new()
+	rbm.size = Vector3(0.025, 0.42, 0.025)
+	_rain_mat = StandardMaterial3D.new()
+	_rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rain_mat.albedo_color = Color(0.74, 0.86, 0.98, 0.55)
+	rbm.material = _rain_mat
+	rain_particles.mesh = rbm
+	add_child(rain_particles)
 
 func _make_celestial(sz: Vector3, col: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -72,7 +105,7 @@ func _make_ambient_particles(amt: int, life: float, col: Color, grav: Vector3, s
 	p.amount = amt
 	p.lifetime = life
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(14.0, 4.5, 14.0)
+	p.emission_box_extents = Vector3(13.0, 4.5, 13.0)
 	p.direction = Vector3(0.0, 0.5, 0.0)
 	p.spread = 180.0
 	p.initial_velocity_min = 0.15
@@ -94,6 +127,22 @@ func is_night() -> bool:
 func _process(delta: float) -> void:
 	if sun_light == null or sky_mat == null or env_res == null:
 		return
+
+	# Ciclo ocasional de clima (lluvia suave ~55s cada 2.5-4.0 min)
+	_weather_timer -= delta
+	if _weather_timer <= 0.0:
+		is_raining = not is_raining
+		_weather_timer = randf_range(50.0, 75.0) if is_raining else randf_range(140.0, 230.0)
+
+	var center: Vector3 = follow_target.global_position if (follow_target != null and is_instance_valid(follow_target)) else Vector3.ZERO
+	var biome: int = VoxelWorld.Biome.MEADOW
+	if world_ref != null:
+		biome = world_ref.get_biome_at(floori(center.x), floori(center.z))
+
+	# En Desierto nunca llueve; en Montañas Nevadas cae nieve suave
+	var target_rain: float = 1.0 if (is_raining and biome != VoxelWorld.Biome.DESERT) else 0.0
+	rain_intensity = lerpf(rain_intensity, target_rain, minf(1.0, delta * 0.45))
+
 	GameState.time_of_day = fmod(GameState.time_of_day + delta * 0.0020, 1.0)
 	var ang: float = GameState.time_of_day * TAU
 	var sun_y: float = sin(ang)
@@ -102,36 +151,58 @@ func _process(delta: float) -> void:
 
 	sun_light.shadow_enabled = GameState.shadows_enabled
 	sun_light.rotation = Vector3(-ang, 0.45, 0.0)
-	# Intensidad natural calibrada (máx 0.85, nunca quema el pasto)
-	sun_light.light_energy = lerpf(0.15, 0.85, day_f)
+	var rain_dim: float = lerpf(1.0, 0.62, rain_intensity)
+	sun_light.light_energy = lerpf(0.15, 0.85, day_f) * rain_dim
 	sun_light.light_color = Color("#FFAE68").lerp(Color("#FFF4DE"), clampf(day_f * 1.15 - sunset_f * 0.45, 0.0, 1.0))
 
-	var top_col: Color = Color("#0B1126").lerp(Color("#346BB8"), day_f)
-	var hor_col: Color = Color("#162038").lerp(Color("#9AC4D8"), day_f).lerp(Color("#E08852"), sunset_f * 0.62)
+	var top_col: Color = Color("#0B1126").lerp(Color("#346BB8"), day_f).lerp(Color("#4E5B6E"), rain_intensity * 0.72)
+	var hor_col: Color = Color("#162038").lerp(Color("#9AC4D8"), day_f).lerp(Color("#E08852"), sunset_f * 0.62).lerp(Color("#6E7B8C"), rain_intensity * 0.75)
 	sky_mat.sky_top_color = top_col
 	sky_mat.sky_horizon_color = hor_col
 	sky_mat.ground_horizon_color = hor_col * 0.82
 
-	# Niebla dinámica sincronizada al color del cielo y distancia de visión
 	env_res.fog_light_color = hor_col
-	if GameState.view_distance_chunks <= 2:
-		env_res.fog_density = 0.022
-	elif GameState.view_distance_chunks == 3:
-		env_res.fog_density = 0.015
-	else:
-		env_res.fog_density = 0.010
-	env_res.ambient_light_energy = lerpf(0.24, 0.50, day_f)
+	var base_fog: float = 0.020 if GameState.view_distance_chunks <= 2 else (0.014 if GameState.view_distance_chunks == 3 else 0.010)
+	env_res.fog_density = base_fog + rain_intensity * 0.012
+	env_res.ambient_light_energy = lerpf(0.24, 0.50, day_f) * lerpf(1.0, 0.82, rain_intensity)
 
-	var center: Vector3 = follow_target.global_position if (follow_target != null and is_instance_valid(follow_target)) else Vector3.ZERO
 	var sun_dir: Vector3 = Vector3(cos(ang), sin(ang), 0.25).normalized()
 	if sun_mesh != null:
 		sun_mesh.global_position = center + sun_dir * 64.0
+		sun_mesh.visible = rain_intensity < 0.75
 	if moon_mesh != null:
 		moon_mesh.global_position = center - sun_dir * 64.0
+		moon_mesh.visible = rain_intensity < 0.75
 
 	if fireflies != null:
 		fireflies.global_position = center + Vector3(0.0, 2.0, 0.0)
-		fireflies.emitting = (day_f < 0.45)
+		fireflies.emitting = (day_f < 0.45 and rain_intensity < 0.35)
+
 	if falling_leaves != null:
 		falling_leaves.global_position = center + Vector3(0.0, 5.5, 0.0)
-		falling_leaves.emitting = (day_f >= 0.45)
+		if biome == VoxelWorld.Biome.DESERT:
+			falling_leaves.emitting = false
+		else:
+			falling_leaves.emitting = (day_f >= 0.40 and rain_intensity < 0.45)
+			if _leaves_mat != null:
+				if biome == VoxelWorld.Biome.AUTUMN:
+					_leaves_mat.albedo_color = Color("#E88628")
+				elif biome == VoxelWorld.Biome.SNOW_PEAKS:
+					_leaves_mat.albedo_color = Color("#EEF6FF")
+				else:
+					_leaves_mat.albedo_color = Color("#5A9446")
+
+	if rain_particles != null:
+		rain_particles.global_position = center + Vector3(0.0, 9.5, 0.0)
+		rain_particles.emitting = (rain_intensity > 0.25 and center.y > 19.0)
+		if _rain_mat != null:
+			if biome == VoxelWorld.Biome.SNOW_PEAKS:
+				_rain_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.80)
+				rain_particles.gravity = Vector3(0.4, -2.5, 0.2)
+				rain_particles.initial_velocity_min = 2.0
+				rain_particles.initial_velocity_max = 3.5
+			else:
+				_rain_mat.albedo_color = Color(0.74, 0.86, 0.98, 0.55)
+				rain_particles.gravity = Vector3(0.0, -12.0, 0.0)
+				rain_particles.initial_velocity_min = 12.0
+				rain_particles.initial_velocity_max = 15.0
