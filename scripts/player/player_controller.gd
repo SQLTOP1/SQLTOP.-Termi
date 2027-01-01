@@ -252,29 +252,10 @@ func _sync_hand_visual() -> void:
 		return
 	var it: Dictionary = inventory[selected_slot]
 	if not GameState.creative_mode and int(it.get("count", 0)) <= 0:
-		fp_hand.set_held_item("none", 0)
+		fp_hand.set_held_item(0)
 		return
 	var id: int = int(it.get("id", 0))
-	if id >= 70 and id <= 78:
-		fp_hand.set_held_item("pickaxe", id)
-	elif id >= 60 and id <= 68:
-		fp_hand.set_held_item("sword", id)
-	elif (id >= 80 and id <= 87) or id == 89:
-		fp_hand.set_held_item("axe", id)
-	elif id == 88:
-		fp_hand.set_held_item("shield", id)
-	elif id == 55:
-		fp_hand.set_held_item("torch", id)
-	elif id == 56 or id == 94:
-		fp_hand.set_held_item("lantern", id)
-	elif id == 8:
-		fp_hand.set_held_item("prism", id)
-	elif id == 23 or id == 26 or id == 146:
-		fp_hand.set_held_item("food", id)
-	elif id >= 24 and id <= 54:
-		fp_hand.set_held_item("item", id)
-	else:
-		fp_hand.set_held_item("block", id)
+	fp_hand.set_held_item(id)
 
 func trigger_jump() -> void:
 	if is_flying:

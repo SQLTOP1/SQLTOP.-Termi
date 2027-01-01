@@ -469,19 +469,6 @@ static func get_mob_texture(key: String) -> ImageTexture:
 				_:
 					c = _jitter(Color("#8892A0"), 0.05, x, y, 99)
 			img.set_pixel(x, y, c)
-	elif id == 147:
-		# Núcleo de Prisma (cristal luminoso romboidal)
-		for y in range(2, 14):
-			for x in range(2, 14):
-				var md: float = absf(float(x) - 7.5) + absf(float(y) - 7.5)
-				if md <= 5.8:
-					if md <= 2.2:
-						img.set_pixel(x, y, Color("#FFFFFF"))
-					elif md <= 4.0:
-						img.set_pixel(x, y, Color("#56FFF5") if (x + y) % 2 == 0 else Color("#28D8E4"))
-					else:
-						img.set_pixel(x, y, Color("#8A44F6"))
-
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_mob_cache[key] = tex
 	return tex
@@ -671,6 +658,19 @@ static func get_item_icon(id: int) -> ImageTexture:
 			for x in range(5, 11):
 				if absf(float(x) - 7.5) + float(11 - y) * 0.6 < 4.5:
 					img.set_pixel(x, y, Color("#FFE26A") if y >= 8 else Color("#F26C22"))
+
+	elif id == 147:
+		# Núcleo de Prisma (cristal luminoso romboidal)
+		for y in range(2, 14):
+			for x in range(2, 14):
+				var md: float = absf(float(x) - 7.5) + absf(float(y) - 7.5)
+				if md <= 5.8:
+					if md <= 2.2:
+						img.set_pixel(x, y, Color("#FFFFFF"))
+					elif md <= 4.0:
+						img.set_pixel(x, y, Color("#56FFF5") if (x + y) % 2 == 0 else Color("#28D8E4"))
+					else:
+						img.set_pixel(x, y, Color("#8A44F6"))
 
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_icon_cache[id] = tex
