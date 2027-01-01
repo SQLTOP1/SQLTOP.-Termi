@@ -351,7 +351,7 @@ static func get_mob_texture(key: String) -> ImageTexture:
 	if _mob_cache.has(key):
 		return _mob_cache[key] as ImageTexture
 	# Texturas pixel-art procedurales 32x32 limpias (cero tintes azules)
-	var img := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+	var img: Image = Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
 	for y in range(32):
 		var v_grad: float = float(y) / 31.0
 		for x in range(32):
@@ -503,7 +503,7 @@ static func make_mob_mat(tex_key: String, tint: Color = Color.WHITE, unshaded: b
 static func get_item_icon(id: int) -> ImageTexture:
 	if _icon_cache.has(id):
 		return _icon_cache[id] as ImageTexture
-	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	var img: Image = Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var col: Color = get_item_color(id)
 

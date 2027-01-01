@@ -232,3 +232,6 @@ func play_sfx(kind: String) -> void:
 func set_ambient_audio(is_night: bool, rain_intensity: float, near_fire: bool) -> void:
 	if sound != null:
 		sound.set_environment_state(is_night, rain_intensity, near_fire)
+
+func play_tone(_f1: float, _f2: float = 0.0, _dur: float = 0.1, _vol: float = 0.15) -> void:
+	play_sfx("pop")

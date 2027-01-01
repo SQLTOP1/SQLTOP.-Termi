@@ -36,7 +36,7 @@ var _smelt_dur: float = 1.6
 
 var chest_panel: PanelContainer = null
 var chest_list: VBoxContainer = null
-var _active_chest_cell := Vector3i.ZERO
+var _active_chest_cell: Vector3i = Vector3i.ZERO
 
 var trade_panel: PanelContainer = null
 var trade_list: VBoxContainer = null

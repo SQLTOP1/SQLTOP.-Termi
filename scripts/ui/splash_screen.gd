@@ -93,7 +93,7 @@ func _ready() -> void:
 	_bar_fill.size = Vector2(0, 6)
 	bar_holder.add_child(_bar_fill)
 
-	GameState.play_tone(330.0, 520.0, 0.25, 0.16)
+	GameState.play_sfx("pop")
 
 func _process(delta: float) -> void:
 	_elapsed += delta

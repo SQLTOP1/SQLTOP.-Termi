@@ -1328,7 +1328,7 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 	if record_edit:
 		world_edits["%d,%d,%d" % [pos.x, pos.y, pos.z]] = val
 
-	var k := "%d,%d,%d" % [pos.x, pos.y, pos.z]
+	var k: String = "%d,%d,%d" % [pos.x, pos.y, pos.z]
 	var new_a: int = un_a(val)
 	if new_a == B.AIR and light_fx_nodes.has(k):
 		var fn: Node3D = light_fx_nodes[k]
@@ -1391,7 +1391,7 @@ func set_voxel_raw_if_air(pos: Vector3i, val: int) -> void:
 		set_voxel(pos, val, false)
 
 func _place_light_fx(cell: Vector3i, col: Color, rng: float, eng: float, with_smoke: bool = false) -> void:
-	var k := "%d,%d,%d" % [cell.x, cell.y, cell.z]
+	var k: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
 	if light_fx_nodes.has(k) and is_instance_valid(light_fx_nodes[k]):
 		return
 	var holder := Node3D.new()
@@ -1456,7 +1456,7 @@ func spawn_block_particles(world_pos: Vector3, col: Color, count: int = 10) -> v
 	)
 
 func get_chest_items(cell: Vector3i) -> Array:
-	var k := "%d,%d,%d" % [cell.x, cell.y, cell.z]
+	var k: String = "%d,%d,%d" % [cell.x, cell.y, cell.z]
 	if not chest_storage.has(k):
 		chest_storage[k] = []
 	return chest_storage[k] as Array
@@ -1469,3 +1469,27 @@ func deserialize_world_edits(d: Dictionary) -> void:
 		world_edits = (d["edits"] as Dictionary).duplicate()
 	if d.has("chests") and d["chests"] is Dictionary:
 		chest_storage = (d["chests"] as Dictionary).duplicate(true)
+
+func chop_tree_timber(start_cell: Vector3i, p: PlayerController, _axe_spd: float = 1.0) -> void:
+	var queue: Array[Vector3i] = [start_cell + Vector3i(0, 1, 0)]
+	var visited: Dictionary = {}
+	var felled: int = 0
+	while not queue.is_empty() and felled < 14:
+		var cur: Vector3i = queue.pop_front()
+		if visited.has(cur):
+			continue
+		visited[cur] = true
+		if un_a(get_voxel(cur)) == B.LOG:
+			set_voxel(cur, 0, true)
+			felled += 1
+			var bp: Vector3 = Vector3(float(cur.x) + 0.5, float(cur.y) + 0.5, float(cur.z) + 0.5)
+			spawn_block_particles(bp, Color("#7A5232"), 6)
+			if not GameState.creative_mode and p != null:
+				spawn_drop(B.LOG, 1, bp, p)
+			queue.append(cur + Vector3i(0, 1, 0))
+			queue.append(cur + Vector3i(1, 0, 0))
+			queue.append(cur + Vector3i(-1, 0, 0))
+			queue.append(cur + Vector3i(0, 0, 1))
+			queue.append(cur + Vector3i(0, 0, -1))
+	if felled > 0:
+		GameState.play_sfx("timber")

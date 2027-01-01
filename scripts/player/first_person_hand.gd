@@ -56,7 +56,7 @@ func update_hand(delta: float, horiz_speed: float, on_floor: bool) -> void:
 		swing_z = -impact * 0.19
 		swing_y = -impact * 0.09
 
-	var target_pos := BASE_POS + Vector3(bob_x, bob_y + swing_y, swing_z)
+	var target_pos: Vector3 = BASE_POS + Vector3(bob_x, bob_y + swing_y, swing_z)
 	pivot.position = pivot.position.lerp(target_pos, minf(1.0, delta * 22.0))
 	pivot.rotation.x = lerpf(pivot.rotation.x, swing_pitch, minf(1.0, delta * 26.0))
 	pivot.rotation.y = lerpf(pivot.rotation.y, swing_yaw, minf(1.0, delta * 26.0))

@@ -12,7 +12,7 @@ func _ready() -> void:
 	size = Vector2(220, 220)
 
 func _draw() -> void:
-	var c := size * 0.5
+	var c: Vector2 = size * 0.5
 	var outer_r: float = max_radius + 28.0
 	# Fondo translúcido estilo cristal oscuro + aro exterior biselado
 	draw_circle(c, outer_r, Color(0.05, 0.08, 0.14, 0.42))

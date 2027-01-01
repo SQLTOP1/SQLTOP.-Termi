@@ -409,6 +409,32 @@ func _item_to_block_id(item_id: int) -> int:
 		return VoxelWorld.B.BRICK
 	return 0
 
+func _get_footstep_sfx() -> String:
+	if world == null:
+		return "step_grass"
+	var below := Vector3i(floori(global_position.x), floori(global_position.y - 0.15), floori(global_position.z))
+	var bid: int = VoxelWorld.un_a(world.get_voxel(below))
+	match bid:
+		VoxelWorld.B.SAND, VoxelWorld.B.SANDSTONE:
+			return "step_sand"
+		VoxelWorld.B.SNOW:
+			return "step_snow"
+		VoxelWorld.B.LOG, VoxelWorld.B.PLANKS, VoxelWorld.B.CRAFT_TABLE, VoxelWorld.B.CHEST, VoxelWorld.B.BOOKSHELF:
+			return "step_wood"
+		VoxelWorld.B.STONE, VoxelWorld.B.BRICK, VoxelWorld.B.PATH, VoxelWorld.B.FURNACE, VoxelWorld.B.BEDROCK:
+			return "step_stone"
+		_:
+			return "step_grass"
+
+func _get_mine_sfx(bid: int) -> String:
+	if bid == VoxelWorld.B.PRISM or (bid >= VoxelWorld.B.ORE_C and bid <= VoxelWorld.B.ORE_LI):
+		return "mine_ore"
+	if bid == VoxelWorld.B.LOG or bid == VoxelWorld.B.PLANKS or bid == VoxelWorld.B.CRAFT_TABLE or bid == VoxelWorld.B.CHEST or bid == VoxelWorld.B.BOOKSHELF or bid == VoxelWorld.B.CHAIR or bid == VoxelWorld.B.TABLE:
+		return "mine_wood"
+	if bid == VoxelWorld.B.GRASS or bid == VoxelWorld.B.DIRT or bid == VoxelWorld.B.SAND or bid == VoxelWorld.B.SNOW or bid == VoxelWorld.B.LEAVES or bid == VoxelWorld.B.AUTUMN_LEAVES or bid == VoxelWorld.B.PINE_LEAVES:
+		return "mine_dirt"
+	return "mine_stone"
+
 func _block_to_drop_id(bid: int) -> int:
 	if bid == VoxelWorld.B.GRASS:
 		return VoxelWorld.B.DIRT
@@ -441,7 +467,7 @@ func _block_to_drop_id(bid: int) -> int:
 func _overlaps_player_aabb(cell: Vector3i) -> bool:
 	# Verificación estricta AABB bloque vs hitbox del jugador (evita clipping al hacer pilares)
 	var b_min := Vector3(float(cell.x), float(cell.y), float(cell.z))
-	var b_max := b_min + Vector3.ONE
+	var b_max: Vector3 = b_min + Vector3.ONE
 	var p_min := Vector3(global_position.x - 0.31, global_position.y + 0.02, global_position.z - 0.31)
 	var p_max := Vector3(global_position.x + 0.31, global_position.y + 1.72, global_position.z + 0.31)
 	return (b_min.x < p_max.x and b_max.x > p_min.x and
@@ -899,7 +925,7 @@ func save_progress(silent: bool = false) -> void:
 		var cm := cat_node as VoxelMob
 		cat_pos = cm.global_position
 		cat_sit = cm.is_sitting
-	var d := {
+	var d: Dictionary = {
 		"pos": global_position,
 		"respawn": respawn_pos,
 		"yaw": rotation.y,

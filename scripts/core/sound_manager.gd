@@ -286,7 +286,7 @@ func _get_or_build_sfx(kind: String) -> AudioStreamWAV:
 			wav = _synth_filtered_noise(0.07, 0.20, 0.76, 150.0, 85.0)
 		"break":
 			wav = _synth_perc(0.12, 155.0, 58.0, 0.26, 0.38)
-		"pop":
+		"pop", "ui":
 			wav = _synth_perc(0.075, 480.0, 840.0, 0.20, 0.0)
 		"place":
 			wav = _synth_perc(0.075, 220.0, 125.0, 0.22, 0.20)

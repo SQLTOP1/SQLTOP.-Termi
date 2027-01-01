@@ -601,7 +601,7 @@ func _physics_process(delta: float) -> void:
 	for i in range(body_mats.size()):
 		body_mats[i].albedo_color = Color("#FF4A4A") if _hurt_t > 0.0 else base_colors[i]
 
-	var wish_dir := Vector3.ZERO
+	var wish_dir: Vector3 = Vector3.ZERO
 	var spd: float = 0.0
 
 	if decorative_mode:
