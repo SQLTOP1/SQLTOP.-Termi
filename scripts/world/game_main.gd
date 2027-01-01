@@ -18,7 +18,7 @@ func _ready() -> void:
 	_player.sky_ref = sky
 	add_child(_player)
 
-	# Construir el HUD móvil inmediatamente para que los controles táctiles aparezcan al instante
+	# Construir el HUD móvil inmediatamente para que los controles táctiles aparezcan en el frame 1
 	var hud := MobileHUD.new()
 	add_child(hud)
 	hud.setup(_player)
@@ -27,8 +27,10 @@ func _ready() -> void:
 	if GameState.load_existing_save:
 		loaded = _player.load_progress()
 
+	# Precargar únicamente el chunk exacto de aparición (radio 0 = 1 chunk) para cero congelamiento en Android;
+	# los chunks vecinos se cargan progresivamente a 1 chunk/frame en _process().
 	var spawn_center: Vector3 = _player.global_position if loaded else Vector3(8.5, 16.0, 8.5)
-	_world.preload_around(spawn_center, 1)
+	_world.preload_around(spawn_center, 0)
 	if not loaded:
 		var gy: float = _world.get_ground_y(8.5, 8.5)
 		if gy <= float(VoxelWorld.WATER_LEVEL + 1):

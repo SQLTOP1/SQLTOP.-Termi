@@ -450,7 +450,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.1"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.2"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
 
@@ -664,7 +664,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.1"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.2"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()

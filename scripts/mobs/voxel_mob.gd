@@ -40,6 +40,7 @@ var base_colors: Array[Color] = []
 var hp_bar_root: Node3D = null
 var hp_bar_fill: MeshInstance3D = null
 var _hp_bar_hide_t: float = 0.0
+var name_tag_lbl: Label3D = null
 
 const GRAVITY := 24.0
 
@@ -102,6 +103,8 @@ func _ready() -> void:
 	add_child(shadow)
 
 	_build_hp_bar(cap.height + 0.45)
+	if mob_type == "orange_cat":
+		_build_name_tag("Tomate", 0.94)
 
 	var glb_path: String = "res://assets/models/%s.glb" % mob_type
 	if ResourceLoader.exists(glb_path):
@@ -139,6 +142,19 @@ func _build_hp_bar(y_height: float) -> void:
 	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	hp_bar_fill.material_override = fmat
 	hp_bar_root.add_child(hp_bar_fill)
+
+func _build_name_tag(txt: String, y_height: float) -> void:
+	name_tag_lbl = Label3D.new()
+	name_tag_lbl.text = txt
+	name_tag_lbl.position = Vector3(0.0, y_height, 0.0)
+	name_tag_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_tag_lbl.font_size = 26
+	name_tag_lbl.pixel_size = 0.0042
+	name_tag_lbl.outline_size = 6
+	name_tag_lbl.outline_modulate = Color(0.08, 0.06, 0.04, 0.78)
+	name_tag_lbl.modulate = Color(1.0, 0.95, 0.85, 0.72)
+	name_tag_lbl.no_depth_test = false
+	add_child(name_tag_lbl)
 
 func _part_tex(parent: Node3D, sz: Vector3, pos: Vector3, tex_key: String, top_pivot: bool = false, tint: Color = Color.WHITE, emit_col: Color = Color.BLACK) -> Node3D:
 	var piv := Node3D.new()
@@ -420,7 +436,7 @@ func _physics_process(delta: float) -> void:
 						if hm.state != FSM.DEAD and hm.global_position.distance_to(player_ref.global_position) < 15.0:
 							_cat_alert_cd = 12.0
 							GameState.play_sfx("meow")
-							player_ref.emit_signal("notify_corner", "¡Miau! Tu gato detectó un enemigo cerca")
+							player_ref.emit_signal("notify_corner", "¡Miau! Tomate detectó un enemigo cerca")
 							break
 		elif is_villager:
 			# Aldeano pacífico: camina alrededor de la plaza y mira al jugador si se acerca
@@ -506,6 +522,18 @@ func _physics_process(delta: float) -> void:
 		var sign_f: float = 1.0 if (i % 2 == 0) else -1.0
 		var atk_boost: float = -sin(_atk_anim * PI * 2.8) * 1.1 if (_atk_anim > 0.0 and i >= 2) else 0.0
 		limbs[i].rotation.x = swing * sign_f + atk_boost
+
+	if name_tag_lbl != null:
+		if decorative_mode:
+			name_tag_lbl.visible = true
+			name_tag_lbl.modulate.a = 0.72
+			name_tag_lbl.position.y = 0.94 + sin(_walk_phase * 0.8 + 1.0) * 0.025
+		elif player_ref != null and is_instance_valid(player_ref):
+			var d_tag: float = global_position.distance_to(player_ref.global_position)
+			var alpha: float = clampf((9.5 - d_tag) / 3.0, 0.0, 1.0) * 0.72
+			name_tag_lbl.visible = alpha > 0.02
+			name_tag_lbl.modulate.a = alpha
+			name_tag_lbl.position.y = 0.94 + sin(_walk_phase * 0.8) * 0.02
 
 	if tail_node != null:
 		tail_node.rotation.y = sin(_walk_phase * 1.4 + float(get_instance_id() % 10)) * 0.35

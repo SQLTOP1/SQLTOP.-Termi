@@ -143,7 +143,7 @@ func _ready() -> void:
 	foliage_mat = fmat
 
 func _make_fallback_atlas() -> Texture2D:
-	var img := Image.create(32, 1, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(32, 1, false, Image.FORMAT_RGBA8)
 	for i in range(32):
 		img.set_pixel(i, 0, Color("#689452") if i < 2 else Color("#787E8A"))
 	return ImageTexture.create_from_image(img)
@@ -250,7 +250,7 @@ func _check_nearby_village(pos: Vector3) -> void:
 			var info: Dictionary = get_village_center_for_region(rx + ox, rz + oz)
 			if info.is_empty():
 				continue
-			var vc2 := Vector2(float(int(info["x"])), float(int(info["z"])))
+			var vc2: Vector2 = Vector2(float(int(info["x"])), float(int(info["z"])))
 			if Vector2(pos.x, pos.z).distance_to(vc2) < 42.0:
 				var k: String = str(info["key"])
 				if not _spawned_village_keys.has(k):

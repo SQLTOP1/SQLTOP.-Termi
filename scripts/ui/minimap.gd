@@ -1,7 +1,7 @@
 extends Control
 class_name Minimap
 
-const MAP_RES := 45 # 45x45 muestras (2 bloques por píxel = 90x90 bloques visibles)
+const MAP_RES := 33 # 33x33 muestras (2 bloques por píxel = 66x66 bloques visibles, súper fluido en móvil)
 const STEP_BLK := 2
 
 var player: PlayerController = null
@@ -29,7 +29,7 @@ func _ready() -> void:
 	frame.add_theme_stylebox_override("panel", sb)
 	add_child(frame)
 
-	_img = Image.create(MAP_RES, MAP_RES, false, Image.FORMAT_RGBA8)
+	_img = Image.create_empty(MAP_RES, MAP_RES, false, Image.FORMAT_RGBA8)
 	_img.fill(Color("#1A2838"))
 	_tex = ImageTexture.create_from_image(_img)
 
@@ -60,7 +60,7 @@ func _process(delta: float) -> void:
 		_coord_lbl.text = "X:%d Y:%d Z:%d" % [floori(p.x), floori(p.y), floori(p.z)]
 	_timer -= delta
 	if _timer <= 0.0:
-		_timer = 0.25
+		_timer = 0.35
 		_refresh_map()
 	queue_redraw()
 
@@ -87,7 +87,7 @@ func _draw() -> void:
 	var px: float = player.global_position.x
 	var pz: float = player.global_position.z
 
-	# Punto naranja para el Gato Compañero
+	# Punto naranja para el gato compañero Tomate
 	for cat_node in get_tree().get_nodes_in_group("companion_cat"):
 		if cat_node is Node3D:
 			var cn := cat_node as Node3D
@@ -97,12 +97,12 @@ func _draw() -> void:
 				draw_circle(center + Vector2(dx, dz), 3.6, Color("#FF9428"))
 				draw_arc(center + Vector2(dx, dz), 3.6, 0.0, TAU, 12, Color.WHITE, 1.0)
 
-	# Marcador especial SOLO para aldeas ya descubiertas
+	# Marcador especial SOLO para aldeas ya descubiertas (Array[Vector2] con x,z)
 	if player.world != null:
-		for key in player.world.discovered_villages.keys():
-			var vc: Vector3 = player.world.discovered_villages[key]
+		for vc_raw in player.world.discovered_villages:
+			var vc: Vector2 = vc_raw
 			var vdx: float = (vc.x - px) * scale_px
-			var vdz: float = (vc.z - pz) * scale_px
+			var vdz: float = (vc.y - pz) * scale_px
 			var clamped := Vector2(clampf(vdx, -46.0, 46.0), clampf(vdz, -46.0, 46.0))
 			var mp: Vector2 = center + clamped
 			var pts := PackedVector2Array([

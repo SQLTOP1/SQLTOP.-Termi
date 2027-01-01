@@ -163,7 +163,7 @@ static func get_item_color(id: int) -> Color:
 static func get_mob_texture(key: String) -> ImageTexture:
 	if _mob_cache.has(key):
 		return _mob_cache[key] as ImageTexture
-	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
 	for y in range(16):
 		for x in range(16):
 			var c: Color = Color.WHITE
@@ -250,7 +250,7 @@ static func make_mob_mat(tex_key: String, tint: Color = Color.WHITE, unshaded: b
 static func get_item_icon(id: int) -> ImageTexture:
 	if _icon_cache.has(id):
 		return _icon_cache[id] as ImageTexture
-	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var col: Color = get_item_color(id)
 
