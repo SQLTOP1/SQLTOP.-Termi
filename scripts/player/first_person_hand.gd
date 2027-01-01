@@ -8,6 +8,7 @@ var _swing_t: float = 0.0
 var _swing_dur: float = 0.26
 var _current_item_id: int = -1
 var _torch_light: OmniLight3D = null
+var active_light_range: float = 0.0
 
 const BASE_POS := Vector3(0.42, -0.34, -0.58)
 
@@ -71,6 +72,7 @@ func set_held_item(item_id: int) -> void:
 	for ch in model_root.get_children():
 		ch.queue_free()
 	_torch_light = null
+	active_light_range = 0.0
 
 	if item_id <= 0:
 		_build_bare_hand()
@@ -92,6 +94,8 @@ func set_held_item(item_id: int) -> void:
 		_build_torch(item_id == 56, item_id == 94)
 	elif item_id == 147:
 		_build_prism_core()
+	elif item_id == 148:
+		_build_prism_staff()
 	elif item_id >= 1 and item_id <= 22 or item_id >= 90 and item_id <= 109:
 		_build_block_in_hand(item_id)
 	else:
@@ -191,6 +195,7 @@ func _build_torch(is_prism: bool, is_lantern: bool = false) -> void:
 	_torch_light.shadow_enabled = false
 	_torch_light.position = Vector3(0.0, 0.26, -0.08)
 	model_root.add_child(_torch_light)
+	active_light_range = _torch_light.omni_range
 
 func _build_prism_core() -> void:
 	_add_box(Vector3(0.16, 0.16, 0.16), Vector3(0.0, 0.06, -0.02), Color("#46FFF4"), Vector3(32, 42, 18), true)
@@ -202,6 +207,21 @@ func _build_prism_core() -> void:
 	_torch_light.shadow_enabled = false
 	_torch_light.position = Vector3(0.0, 0.08, -0.05)
 	model_root.add_child(_torch_light)
+	active_light_range = _torch_light.omni_range
+
+func _build_prism_staff() -> void:
+	_add_box(Vector3(0.042, 0.56, 0.042), Vector3(0.0, 0.0, 0.0), Color("#4E3220"), Vector3(-16, -20, 8))
+	_add_box(Vector3(0.088, 0.048, 0.088), Vector3(0.0, 0.24, -0.07), Color("#F4C442"), Vector3(-16, -20, 8), false, 0.72)
+	_add_box(Vector3(0.12, 0.14, 0.12), Vector3(0.0, 0.34, -0.10), Color("#46FFF4"), Vector3(24, 38, 18), true)
+	_add_box(Vector3(0.15, 0.055, 0.15), Vector3(0.0, 0.34, -0.10), Color("#9A4DFF"), Vector3(24, 38, 18), true)
+	_torch_light = OmniLight3D.new()
+	_torch_light.light_color = Color("#58F6FF")
+	_torch_light.light_energy = 2.6
+	_torch_light.omni_range = 12.0
+	_torch_light.shadow_enabled = false
+	_torch_light.position = Vector3(0.0, 0.36, -0.12)
+	model_root.add_child(_torch_light)
+	active_light_range = _torch_light.omni_range
 
 func _build_block_in_hand(item_id: int) -> void:
 	var blk_id: int = item_id

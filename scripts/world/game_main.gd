@@ -105,6 +105,19 @@ func _process(delta: float) -> void:
 			_ambient_t = 0.35
 			var near_fire: bool = _world.has_fire_near(_player.global_position, 8.5)
 			GameState.set_ambient_audio(_sky.is_night(), _sky.rain_intensity, near_fire)
+			# Modular suavemente el color del follaje (blanco cálido de día, azulado suave de noche, nunca negro)
+			if _world.foliage_mat != null:
+				var night_foliage := Color(0.54, 0.64, 0.82, 1.0)
+				var day_foliage := Color(1.0, 0.99, 0.94, 1.0)
+				_world.foliage_mat.albedo_color = night_foliage.lerp(day_foliage, _sky.day_factor)
+			# Reforzar sincronía de niebla de horizonte con el cielo y distancia de chunks
+			if _sky.env_res != null:
+				var vd_c: float = float(GameState.view_distance_chunks)
+				_sky.env_res.fog_enabled = true
+				_sky.env_res.fog_mode = Environment.FOG_MODE_DEPTH
+				_sky.env_res.fog_depth_begin = maxf(16.0, (vd_c - 1.5) * float(VoxelWorld.CS))
+				_sky.env_res.fog_depth_end = maxf(_sky.env_res.fog_depth_begin + 8.0, (vd_c - 0.15) * float(VoxelWorld.CS))
+				_sky.env_res.fog_light_color = _sky.horizon_color
 
 func _spawn_ecosystem_deferred() -> void:
 	if _spawner != null and _player != null and is_instance_valid(_spawner) and is_instance_valid(_player):

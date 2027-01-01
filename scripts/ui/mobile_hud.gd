@@ -3,8 +3,12 @@ class_name MobileHUD
 
 var player: PlayerController = null
 
+enum ModalType { NONE, PAUSE, INVENTORY, CREATIVE, CRAFTING, FURNACE, CHEST, TRADE }
+var active_modal: ModalType = ModalType.NONE
+
 var hp_bar: ProgressBar = null
 var hunger_bar: ProgressBar = null
+var mana_bar: ProgressBar = null
 var xp_bar: ProgressBar = null
 var lvl_lbl: Label = null
 var boss_panel: PanelContainer = null
@@ -25,17 +29,24 @@ var craft_list: VBoxContainer = null
 var craft_title_lbl: Label = null
 var craft_tab_btns: Dictionary = {}
 var craft_cat: String = "blocks"
+var craft_only_craftable: bool = true
+var craft_filter_btn: Button = null
+var craft_search_edit: LineEdit = null
+var craft_search_txt: String = ""
 
 var furnace_panel: PanelContainer = null
 var furnace_list: VBoxContainer = null
 var furnace_prog_bar: ProgressBar = null
 var furnace_status_lbl: Label = null
+var furnace_in_icon: TextureRect = null
+var furnace_fuel_icon: TextureRect = null
+var furnace_out_icon: TextureRect = null
 var _smelt_active: Dictionary = {}
 var _smelt_t: float = 0.0
 var _smelt_dur: float = 1.6
 
 var chest_panel: PanelContainer = null
-var chest_list: VBoxContainer = null
+var chest_grid: GridContainer = null
 var _active_chest_cell: Vector3i = Vector3i.ZERO
 
 var trade_panel: PanelContainer = null
@@ -123,6 +134,7 @@ const RECIPES := [
 
 	{ "cat": "tools", "out": 126, "qty": 1, "cost": [[24, 3], [27, 2]], "label": "Arco de Caza" },
 	{ "cat": "tools", "out": 127, "qty": 4, "cost": [[24, 1], [3, 1], [25, 1]], "label": "4 Flechas" },
+	{ "cat": "tools", "out": 148, "qty": 1, "cost": [[8, 2], [24, 2], [44, 1]], "label": "Bastón de Prisma (Magia)" },
 	{ "cat": "tools", "out": 128, "qty": 1, "cost": [[41, 3]], "label": "Cubo de Hierro" },
 	{ "cat": "tools", "out": 88,  "qty": 1, "cost": [[5, 6], [41, 1]], "label": "Escudo Reforzado" },
 
@@ -151,6 +163,9 @@ const RECIPES := [
 	{ "cat": "survival", "out": 29,  "qty": 1, "cost": [[4, 3], [24, 3], [30, 1]], "label": "Fogata Funcional" },
 	{ "cat": "survival", "out": 94,  "qty": 1, "cost": [[41, 1], [55, 1]], "label": "Farol Luminoso" },
 	{ "cat": "survival", "out": 56,  "qty": 1, "cost": [[24, 1], [8, 1]], "label": "Antorcha de Prisma" },
+	{ "cat": "survival", "out": 149, "qty": 1, "cost": [[28, 4], [25, 4], [8, 1]], "label": "Botas de Viento (+25% Vel.)" },
+	{ "cat": "survival", "out": 150, "qty": 1, "cost": [[44, 2], [25, 4], [8, 1]], "label": "Amuleto Aéreo (Doble Salto)" },
+	{ "cat": "survival", "out": 151, "qty": 1, "cost": [[41, 2], [44, 2], [30, 2]], "label": "Anillo de Minero (+35% Minado)" },
 	{ "cat": "survival", "out": 146, "qty": 2, "cost": [[6, 3]], "label": "2 Panes (Hojas)" },
 	{ "cat": "survival", "out": 26,  "qty": 1, "cost": [[23, 1], [30, 1]], "label": "Carne Asada Rápida" },
 
@@ -183,8 +198,13 @@ func setup(p: PlayerController) -> void:
 	player = p
 	_build_hud()
 	player.vitals_changed.connect(_on_vitals)
+	player.mana_changed.connect(_on_mana)
 	player.rpg_changed.connect(_on_rpg)
 	player.inventory_changed.connect(_refresh_hotbar)
+	player.accessories_changed.connect(func() -> void:
+		if craft_panel != null and craft_panel.visible and craft_cat == "bag":
+			_populate_craft()
+	)
 	player.notify_corner.connect(_show_notice)
 	player.mining_progress.connect(_on_mine_prog)
 	player.mission_updated.connect(_on_mission)
@@ -193,6 +213,7 @@ func setup(p: PlayerController) -> void:
 	player.open_chest.connect(_open_chest)
 	player.open_trade.connect(_open_trade)
 	_on_vitals(player.hp, player.hunger)
+	_on_mana(player.mana, player.max_mana)
 	_on_rpg(player.rpg_level, player.rpg_xp, player.get_xp_needed())
 	_on_mission(player.get_mission_text())
 	_refresh_hotbar()
@@ -206,13 +227,16 @@ func _process(delta: float) -> void:
 		for bn in get_tree().get_nodes_in_group("boss_mob"):
 			if bn is VoxelMob:
 				var bm := bn as VoxelMob
-				if bm.state != VoxelMob.FSM.DEAD and bm.global_position.distance_to(player.global_position) < 36.0:
+				if bm.state != VoxelMob.FSM.DEAD and bm.global_position.distance_to(player.global_position) < 38.0:
 					active_boss = bm
 					break
 		if active_boss != null:
 			boss_panel.visible = true
 			if boss_name_lbl != null:
-				boss_name_lbl.text = "GUARDIÁN DE PRISMA" if active_boss.mob_type == "prism_guardian" else "SYLVAROK · GUARDIÁN ANTIGUO"
+				if active_boss.mob_type == "prism_guardian":
+					boss_name_lbl.text = "GUARDIÁN DE PRISMA"
+				else:
+					boss_name_lbl.text = "TVELKRON, GUARDIÁN ANTIGUO · FASE 2" if active_boss.boss_phase >= 2 else "TVELKRON, GUARDIÁN ANTIGUO"
 			if boss_hp_bar != null:
 				boss_hp_bar.max_value = active_boss.max_hp
 				boss_hp_bar.value = active_boss.hp
@@ -378,8 +402,12 @@ func _build_hud() -> void:
 	mission_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mission_lbl)
 
+	# Banner amarillo de alertas (Tomate/eventos) debajo del área de barra de Jefe (nunca se superpone)
 	corner_lbl = Label.new()
-	corner_lbl.position = Vector2(200, 40)
+	corner_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	corner_lbl.offset_left = -250; corner_lbl.offset_right = 250
+	corner_lbl.offset_top = 80; corner_lbl.offset_bottom = 112
+	corner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	corner_lbl.add_theme_font_size_override("font_size", 15)
 	corner_lbl.add_theme_color_override("font_color", Color("#FFE07A"))
 	corner_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.06, 0.1, 0.96))
@@ -410,8 +438,7 @@ func _build_hud() -> void:
 		b_blocks.custom_minimum_size = Vector2(84, 52)
 		b_blocks.add_theme_font_size_override("font_size", 14)
 		b_blocks.pressed.connect(func() -> void:
-			if creative_panel != null:
-				creative_panel.visible = not creative_panel.visible
+			open_modal(ModalType.NONE if active_modal == ModalType.CREATIVE else ModalType.CREATIVE)
 		)
 		top_r.add_child(b_blocks)
 
@@ -516,6 +543,11 @@ func _build_hud() -> void:
 	hunger_bar = _vital_bar(Color("#E89B3C"))
 	hunger_bar.visible = not GameState.creative_mode
 	vrow.add_child(hunger_bar)
+
+	mana_bar = _vital_bar(Color("#3C98FF"))
+	mana_bar.custom_minimum_size = Vector2(88, 10)
+	mana_bar.visible = not GameState.creative_mode
+	vrow.add_child(mana_bar)
 
 	hotbar_box = HBoxContainer.new()
 	hotbar_box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -643,8 +675,9 @@ func _style_modal(p: PanelContainer, border_col: Color) -> void:
 	p.add_theme_stylebox_override("panel", sb)
 
 func _build_modals(root: Control) -> void:
-	# 1. Panel Pausa / Ajustes
+	# 1. Panel Pausa / Ajustes (z_index = 200: SIEMPRE encima de cualquier modal o HUD)
 	pause_panel = PanelContainer.new()
+	pause_panel.z_index = 200
 	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	pause_panel.offset_left = -210; pause_panel.offset_right = 210
 	pause_panel.offset_top = -225; pause_panel.offset_bottom = 225
@@ -656,7 +689,7 @@ func _build_modals(root: Control) -> void:
 	pv.add_theme_constant_override("separation", 8)
 	pause_panel.add_child(pv)
 
-	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.5"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pt := Label.new(); pt.text = "PAUSA · TERRALUM v2.6"; pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pt.add_theme_font_size_override("font_size", 16)
 	pt.add_theme_color_override("font_color", Color("#F4B942"))
 	pv.add_child(pt)
@@ -725,11 +758,12 @@ func _build_modals(root: Control) -> void:
 	)
 	pv.add_child(b_menu)
 
-	# 2. Panel Crafteo Categorizado Completo + Mochila
+	# 2. Panel Crafteo Categorizado Completo + Mochila y Accesorios
 	craft_panel = PanelContainer.new()
+	craft_panel.z_index = 20
 	craft_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	craft_panel.offset_left = -315; craft_panel.offset_right = 315
-	craft_panel.offset_top = -220; craft_panel.offset_bottom = 220
+	craft_panel.offset_left = -320; craft_panel.offset_right = 320
+	craft_panel.offset_top = -235; craft_panel.offset_bottom = 235
 	craft_panel.visible = false
 	_style_modal(craft_panel, Color("#F4B942"))
 	root.add_child(craft_panel)
@@ -769,8 +803,35 @@ func _build_modals(root: Control) -> void:
 		tabs.add_child(tb)
 		craft_tab_btns[ck] = tb
 
+	# Barra de filtro "Solo crafteables" (ON por defecto) + Buscador rápido
+	var filter_row := HBoxContainer.new()
+	filter_row.add_theme_constant_override("separation", 8)
+	cv.add_child(filter_row)
+
+	craft_filter_btn = Button.new()
+	craft_filter_btn.text = "Solo crafteables: ON"
+	craft_filter_btn.custom_minimum_size = Vector2(180, 30)
+	craft_filter_btn.modulate = Color("#7CE070")
+	craft_filter_btn.pressed.connect(func() -> void:
+		craft_only_craftable = not craft_only_craftable
+		craft_filter_btn.text = "Solo crafteables: ON" if craft_only_craftable else "Solo crafteables: OFF"
+		craft_filter_btn.modulate = Color("#7CE070") if craft_only_craftable else Color.WHITE
+		_populate_craft()
+	)
+	filter_row.add_child(craft_filter_btn)
+
+	craft_search_edit = LineEdit.new()
+	craft_search_edit.placeholder_text = "Buscar receta..."
+	craft_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft_search_edit.custom_minimum_size = Vector2(0, 30)
+	craft_search_edit.text_changed.connect(func(nt: String) -> void:
+		craft_search_txt = nt.strip_edges().to_lower()
+		_populate_craft()
+	)
+	filter_row.add_child(craft_search_edit)
+
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(596, 300)
+	sc.custom_minimum_size = Vector2(604, 285)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cv.add_child(sc)
 	craft_list = VBoxContainer.new()
@@ -781,14 +842,15 @@ func _build_modals(root: Control) -> void:
 	var c_close := Button.new()
 	c_close.text = "Cerrar"
 	c_close.custom_minimum_size = Vector2(0, 34)
-	c_close.pressed.connect(func() -> void: craft_panel.visible = false)
+	c_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	cv.add_child(c_close)
 
-	# 3. Panel Horno Metalúrgico (Fundición Pura + Aleaciones Químicas)
+	# 3. Panel Horno / Fogata Visual (Material + Combustible -> Resultado)
 	furnace_panel = PanelContainer.new()
+	furnace_panel.z_index = 20
 	furnace_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	furnace_panel.offset_left = -280; furnace_panel.offset_right = 280
-	furnace_panel.offset_top = -195; furnace_panel.offset_bottom = 195
+	furnace_panel.offset_left = -290; furnace_panel.offset_right = 290
+	furnace_panel.offset_top = -225; furnace_panel.offset_bottom = 225
 	furnace_panel.visible = false
 	_style_modal(furnace_panel, Color("#FF7A28"))
 	root.add_child(furnace_panel)
@@ -796,9 +858,21 @@ func _build_modals(root: Control) -> void:
 	var fv := VBoxContainer.new()
 	fv.add_theme_constant_override("separation", 6)
 	furnace_panel.add_child(fv)
-	var ft := Label.new(); ft.text = "HORNO METALÚRGICO · QUÍMICA Y ALEACIONES"; ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ft := Label.new(); ft.text = "HORNO / FOGATA · MATERIAL + COMBUSTIBLE → RESULTADO"; ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ft.add_theme_color_override("font_color", Color("#FF9E48"))
 	fv.add_child(ft)
+
+	# Diagrama visual de 3 ranuras: Material + Combustible -> Resultado
+	var f_slots := HBoxContainer.new()
+	f_slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	f_slots.add_theme_constant_override("separation", 12)
+	fv.add_child(f_slots)
+
+	furnace_in_icon = _make_station_slot(f_slots, "Material")
+	var plus_l := Label.new(); plus_l.text = "+"; plus_l.add_theme_font_size_override("font_size", 20); f_slots.add_child(plus_l)
+	furnace_fuel_icon = _make_station_slot(f_slots, "Combust.")
+	var arr_l := Label.new(); arr_l.text = "→"; arr_l.add_theme_font_size_override("font_size", 20); arr_l.add_theme_color_override("font_color", Color("#FF9E48")); f_slots.add_child(arr_l)
+	furnace_out_icon = _make_station_slot(f_slots, "Resultado")
 
 	furnace_status_lbl = Label.new()
 	furnace_status_lbl.text = "Combustible requerido: 1 Carbón (C) o 1 Madera por fundición"
@@ -807,11 +881,11 @@ func _build_modals(root: Control) -> void:
 	fv.add_child(furnace_status_lbl)
 
 	furnace_prog_bar = _vital_bar(Color("#FF8A2B"))
-	furnace_prog_bar.custom_minimum_size = Vector2(490, 12)
+	furnace_prog_bar.custom_minimum_size = Vector2(520, 12)
 	fv.add_child(furnace_prog_bar)
 
 	var fsc := ScrollContainer.new()
-	fsc.custom_minimum_size = Vector2(525, 240)
+	fsc.custom_minimum_size = Vector2(540, 215)
 	fv.add_child(fsc)
 	furnace_list = VBoxContainer.new()
 	furnace_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -819,14 +893,15 @@ func _build_modals(root: Control) -> void:
 	fsc.add_child(furnace_list)
 
 	var f_close := Button.new(); f_close.text = "Cerrar"
-	f_close.pressed.connect(func() -> void: furnace_panel.visible = false)
+	f_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	fv.add_child(f_close)
 
-	# 4. Panel Cofre Persistente
+	# 4. Panel Cofre Persistente (Cuadrícula visual de 20 slots)
 	chest_panel = PanelContainer.new()
+	chest_panel.z_index = 20
 	chest_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	chest_panel.offset_left = -215; chest_panel.offset_right = 215
-	chest_panel.offset_top = -165; chest_panel.offset_bottom = 165
+	chest_panel.offset_left = -220; chest_panel.offset_right = 220
+	chest_panel.offset_top = -195; chest_panel.offset_bottom = 195
 	chest_panel.visible = false
 	_style_modal(chest_panel, Color("#B87B3A"))
 	root.add_child(chest_panel)
@@ -834,28 +909,45 @@ func _build_modals(root: Control) -> void:
 	var chv := VBoxContainer.new()
 	chv.add_theme_constant_override("separation", 6)
 	chest_panel.add_child(chv)
-	var cht := Label.new(); cht.text = "COFRE DE ALMACENAMIENTO"; cht.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var cht := Label.new(); cht.text = "COFRE DE ALMACENAMIENTO · 20 SLOTS"; cht.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cht.add_theme_color_override("font_color", Color("#F4B942"))
 	chv.add_child(cht)
 
-	var b_dep := Button.new(); b_dep.text = "Depositar ítem seleccionado (x1)"
-	b_dep.pressed.connect(_deposit_into_chest)
-	chv.add_child(b_dep)
+	var dep_row := HBoxContainer.new()
+	dep_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dep_row.add_theme_constant_override("separation", 8)
+	chv.add_child(dep_row)
 
-	var chsc := ScrollContainer.new()
-	chsc.custom_minimum_size = Vector2(390, 200)
-	chv.add_child(chsc)
-	chest_list = VBoxContainer.new()
-	chest_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chest_list.add_theme_constant_override("separation", 5)
-	chsc.add_child(chest_list)
+	var b_dep := Button.new(); b_dep.text = "Depositar x1"
+	b_dep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_dep.pressed.connect(_deposit_into_chest)
+	dep_row.add_child(b_dep)
+
+	var b_qst := Button.new(); b_qst.text = "Guardar rápido"
+	b_qst.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_qst.modulate = Color("#7CE070")
+	b_qst.pressed.connect(func() -> void:
+		player.quick_stack_to_nearby_chests()
+		_populate_chest()
+	)
+	dep_row.add_child(b_qst)
+
+	var ch_center := CenterContainer.new()
+	ch_center.custom_minimum_size = Vector2(396, 240)
+	chv.add_child(ch_center)
+	chest_grid = GridContainer.new()
+	chest_grid.columns = 5
+	chest_grid.add_theme_constant_override("h_separation", 6)
+	chest_grid.add_theme_constant_override("v_separation", 6)
+	ch_center.add_child(chest_grid)
 
 	var ch_close := Button.new(); ch_close.text = "Cerrar"
-	ch_close.pressed.connect(func() -> void: chest_panel.visible = false)
+	ch_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	chv.add_child(ch_close)
 
 	# 5. Panel Comercio / Trueque con Aldeano
 	trade_panel = PanelContainer.new()
+	trade_panel.z_index = 20
 	trade_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	trade_panel.offset_left = -230; trade_panel.offset_right = 230
 	trade_panel.offset_top = -165; trade_panel.offset_bottom = 165
@@ -879,12 +971,13 @@ func _build_modals(root: Control) -> void:
 	trsc.add_child(trade_list)
 
 	var tr_close := Button.new(); tr_close.text = "Cerrar"
-	tr_close.pressed.connect(func() -> void: trade_panel.visible = false)
+	tr_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 	trv.add_child(tr_close)
 
-	# 6. Selector Creativo v2.5
+	# 6. Selector Creativo v2.6
 	if GameState.creative_mode:
 		creative_panel = PanelContainer.new()
+		creative_panel.z_index = 20
 		creative_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		creative_panel.offset_left = -270; creative_panel.offset_right = 270
 		creative_panel.offset_top = -185; creative_panel.offset_bottom = 185
@@ -895,7 +988,7 @@ func _build_modals(root: Control) -> void:
 		var crv := VBoxContainer.new()
 		crv.add_theme_constant_override("separation", 6)
 		creative_panel.add_child(crv)
-		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.5"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var crt := Label.new(); crt.text = "INVENTARIO CREATIVO v2.6"; crt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crv.add_child(crt)
 
 		var crsc := ScrollContainer.new()
@@ -912,7 +1005,8 @@ func _build_modals(root: Control) -> void:
 			90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
 			103, 104, 105, 106, 107, 108, 55, 56, 88, 126, 127, 128,
 			66, 68, 76, 78, 86, 89, 115, 125, 142, 143, 144, 145,
-			30, 31, 32, 34, 41, 42, 44, 50, 51, 52, 26, 146
+			30, 31, 32, 34, 41, 42, 44, 50, 51, 52, 26, 146,
+			147, 148, 149, 150, 151
 		]
 		for bid: int in all_ids:
 			var ib := Button.new()
@@ -929,17 +1023,89 @@ func _build_modals(root: Control) -> void:
 			var target_id: int = bid
 			ib.pressed.connect(func() -> void:
 				player.set_creative_slot_item(target_id)
-				creative_panel.visible = false
+				open_modal(ModalType.NONE)
 			)
 			grid.add_child(ib)
 
 		var cr_close := Button.new(); cr_close.text = "Cerrar"
-		cr_close.pressed.connect(func() -> void: creative_panel.visible = false)
+		cr_close.pressed.connect(func() -> void: open_modal(ModalType.NONE))
 		crv.add_child(cr_close)
 
+func _make_station_slot(parent_box: HBoxContainer, title_txt: String) -> TextureRect:
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	parent_box.add_child(box)
+	var pc := PanelContainer.new()
+	pc.custom_minimum_size = Vector2(46, 46)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.10, 0.14, 0.22, 0.92)
+	sb.border_color = Color("#FF9E48")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	pc.add_theme_stylebox_override("panel", sb)
+	box.add_child(pc)
+	var tr := TextureRect.new()
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(34, 34)
+	pc.add_child(tr)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.add_theme_font_size_override("font_size", 10)
+	tl.add_theme_color_override("font_color", Color("#D8E2F0"))
+	box.add_child(tl)
+	return tr
+
+func open_modal(target: ModalType) -> void:
+	# Máquina de estados única: cierra automáticamente cualquier otro panel antes de abrir el nuevo
+	if pause_panel != null: pause_panel.visible = false
+	if craft_panel != null: craft_panel.visible = false
+	if furnace_panel != null: furnace_panel.visible = false
+	if chest_panel != null: chest_panel.visible = false
+	if trade_panel != null: trade_panel.visible = false
+	if creative_panel != null: creative_panel.visible = false
+	active_modal = target
+	get_tree().paused = (target == ModalType.PAUSE)
+	match target:
+		ModalType.PAUSE:
+			if pause_panel != null:
+				pause_panel.visible = true
+				pause_panel.move_to_front()
+			if player != null:
+				player.save_progress(true)
+		ModalType.INVENTORY:
+			craft_cat = "bag"
+			_populate_craft()
+			if craft_panel != null:
+				craft_panel.visible = true
+		ModalType.CRAFTING:
+			if craft_cat == "bag":
+				craft_cat = "blocks"
+			_populate_craft()
+			if craft_panel != null:
+				craft_panel.visible = true
+		ModalType.CREATIVE:
+			if creative_panel != null:
+				creative_panel.visible = true
+		ModalType.FURNACE:
+			_populate_furnace()
+			if furnace_panel != null:
+				furnace_panel.visible = true
+		ModalType.CHEST:
+			_populate_chest()
+			if chest_panel != null:
+				chest_panel.visible = true
+		ModalType.TRADE:
+			if trade_panel != null:
+				trade_panel.visible = true
+		_:
+			pass
+
 func _open_craft() -> void:
-	_populate_craft()
-	craft_panel.visible = true
+	open_modal(ModalType.NONE if active_modal == ModalType.CRAFTING else ModalType.CRAFTING)
 
 func _populate_craft() -> void:
 	if craft_list == null or player == null:
@@ -953,9 +1119,63 @@ func _populate_craft() -> void:
 		tb.modulate = Color("#F4B942") if str(k) == craft_cat else Color.WHITE
 
 	if craft_cat == "bag":
+		# Botones estilo Terraria: Ordenar + Guardar rápido en cofres cercanos (< 6 bloques)
+		var qol_row := HBoxContainer.new()
+		qol_row.add_theme_constant_override("separation", 8)
+		craft_list.add_child(qol_row)
+
+		var b_sort := Button.new()
+		b_sort.text = "⇅ Ordenar"
+		b_sort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_sort.modulate = Color("#72D8FF")
+		b_sort.pressed.connect(func() -> void:
+			player.sort_inventory()
+			_populate_craft()
+		)
+		qol_row.add_child(b_sort)
+
+		var b_qstack := Button.new()
+		b_qstack.text = "📦 Guardar rápido (Cofres <6m)"
+		b_qstack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_qstack.modulate = Color("#7CE070")
+		b_qstack.pressed.connect(func() -> void:
+			player.quick_stack_to_nearby_chests()
+			_populate_craft()
+		)
+		qol_row.add_child(b_qstack)
+
+		# 3 Ranuras de Accesorios estilo Terraria
+		var acc_title := Label.new()
+		acc_title.text = "ACCESORIOS EQUIPADOS (Toca para retirar):"
+		acc_title.add_theme_font_size_override("font_size", 11)
+		acc_title.add_theme_color_override("font_color", Color("#78FFF6"))
+		craft_list.add_child(acc_title)
+
+		var acc_row := HBoxContainer.new()
+		acc_row.add_theme_constant_override("separation", 6)
+		craft_list.add_child(acc_row)
+		for ai in range(player.accessories.size()):
+			var acc_id: int = player.accessories[ai]
+			var acc_idx: int = ai
+			var ab := Button.new()
+			ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ab.custom_minimum_size = Vector2(0, 38)
+			if acc_id > 0:
+				ab.text = TexFactory.get_item_name(acc_id)
+				ab.icon = TexFactory.get_item_icon(acc_id)
+				ab.modulate = Color("#78FFF6")
+				ab.pressed.connect(func() -> void:
+					player.unequip_accessory(acc_idx)
+					_populate_craft()
+				)
+			else:
+				ab.text = "Ranura %d (Vacía)" % (ai + 1)
+				ab.disabled = true
+			acc_row.add_child(ab)
+
 		var info_l := Label.new()
-		info_l.text = "Toca un ítem de la mochila para equiparlo en tu slot activo:"
-		info_l.add_theme_font_size_override("font_size", 12)
+		info_l.text = "Mochila (slots 7..23): toca un ítem para equiparlo"
+		info_l.add_theme_font_size_override("font_size", 11)
 		craft_list.add_child(info_l)
 		var any_bag: bool = false
 		for i in range(7, player.inventory.size()):
@@ -977,20 +1197,32 @@ func _populate_craft() -> void:
 				var slot_i: int = i
 				var b := Button.new()
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.text = "%s (x%d) → Equipar en Hotbar" % [TexFactory.get_item_name(iid), icnt]
+				b.text = "%s (x%d) → Hotbar" % [TexFactory.get_item_name(iid), icnt]
 				b.pressed.connect(func() -> void:
 					player.swap_slots(player.selected_slot, slot_i)
 					_populate_craft()
 				)
 				row.add_child(b)
+				if player.is_accessory_item(iid):
+					var ba := Button.new()
+					ba.text = "Equipar Acc."
+					ba.modulate = Color("#78FFF6")
+					ba.pressed.connect(func() -> void:
+						player.equip_accessory_from_slot(slot_i)
+						_populate_craft()
+					)
+					row.add_child(ba)
 		if not any_bag:
 			var emp := Label.new(); emp.text = "Mochila vacía (los ítems extra se guardan aquí automáticamente)."
 			craft_list.add_child(emp)
 		return
 
+	var shown_cnt: int = 0
 	for r_raw in RECIPES:
 		var rec: Dictionary = r_raw
-		if str(rec["cat"]) != craft_cat:
+		if craft_search_txt == "" and str(rec["cat"]) != craft_cat:
+			continue
+		if craft_search_txt != "" and str(rec["label"]).to_lower().find(craft_search_txt) == -1:
 			continue
 		var can: bool = true
 		var cost_list: Array = rec["cost"]
@@ -998,6 +1230,9 @@ func _populate_craft() -> void:
 			var pair: Array = pair_raw
 			if player.count_item(int(pair[0])) < int(pair[1]):
 				can = false
+		if craft_only_craftable and not can:
+			continue
+		shown_cnt += 1
 
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -1058,6 +1293,12 @@ func _populate_craft() -> void:
 			_populate_craft()
 		)
 		row.add_child(b)
+	if shown_cnt == 0:
+		var no_rec := Label.new()
+		no_rec.text = "Sin recetas crafteables aquí · Desactiva 'Solo crafteables' para ver todas."
+		no_rec.add_theme_font_size_override("font_size", 12)
+		no_rec.add_theme_color_override("font_color", Color("#C8D4E4"))
+		craft_list.add_child(no_rec)
 
 func _find_available_fuel() -> int:
 	if player == null:
@@ -1068,8 +1309,7 @@ func _find_available_fuel() -> int:
 	return 0
 
 func _open_furnace() -> void:
-	_populate_furnace()
-	furnace_panel.visible = true
+	open_modal(ModalType.FURNACE)
 
 func _populate_furnace() -> void:
 	if furnace_list == null or player == null:
@@ -1078,6 +1318,14 @@ func _populate_furnace() -> void:
 		c.queue_free()
 
 	var fuel_id: int = _find_available_fuel()
+	if furnace_fuel_icon != null:
+		furnace_fuel_icon.texture = TexFactory.get_item_icon(fuel_id) if fuel_id > 0 else null
+	if not _smelt_active.is_empty():
+		if furnace_in_icon != null: furnace_in_icon.texture = TexFactory.get_item_icon(int(_smelt_active["mat1"]))
+		if furnace_out_icon != null: furnace_out_icon.texture = TexFactory.get_item_icon(int(_smelt_active["out"]))
+	else:
+		if furnace_in_icon != null: furnace_in_icon.texture = null
+		if furnace_out_icon != null: furnace_out_icon.texture = null
 	if furnace_status_lbl != null and _smelt_active.is_empty():
 		if fuel_id > 0:
 			furnace_status_lbl.text = "Combustible listo: %s (%d)" % [TexFactory.get_item_name(fuel_id), player.count_item(fuel_id)]
@@ -1135,8 +1383,7 @@ func _populate_furnace() -> void:
 
 func _open_chest(cell: Vector3i) -> void:
 	_active_chest_cell = cell
-	_populate_chest()
-	chest_panel.visible = true
+	open_modal(ModalType.CHEST)
 
 func _deposit_into_chest() -> void:
 	if player == null or player.world == null:
@@ -1157,55 +1404,70 @@ func _deposit_into_chest() -> void:
 				stacked = true
 				break
 	if not stacked:
+		if arr.size() >= 20:
+			_show_notice("Cofre lleno (20/20 slots)")
+			return
 		arr.append({ "id": iid, "count": 1 })
 	player.consume_item(iid, 1)
 	GameState.play_sfx("pop")
 	_populate_chest()
 
 func _populate_chest() -> void:
-	if chest_list == null or player == null or player.world == null:
+	if chest_grid == null or player == null or player.world == null:
 		return
-	for c in chest_list.get_children():
+	for c in chest_grid.get_children():
 		c.queue_free()
 	var arr: Array = player.world.get_chest_items(_active_chest_cell)
-	if arr.is_empty():
-		var emp := Label.new(); emp.text = "Cofre vacío. Deposita ítems para guardarlos aquí."
-		chest_list.add_child(emp)
-		return
-	for i in range(arr.size()):
-		var entry: Dictionary = arr[i]
-		var iid: int = int(entry.get("id", 0))
-		var icnt: int = int(entry.get("count", 0))
-		if icnt <= 0:
-			continue
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		chest_list.add_child(row)
-		var ic := TextureRect.new()
-		ic.texture = TexFactory.get_item_icon(iid)
-		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(28, 28)
-		row.add_child(ic)
-		var idx: int = i
+	for slot_i in range(20):
 		var b := Button.new()
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.text = "Retirar %s (x%d)" % [TexFactory.get_item_name(iid), icnt]
-		b.pressed.connect(func() -> void:
-			var a_ref: Array = player.world.get_chest_items(_active_chest_cell)
-			if idx < a_ref.size():
-				var e_ref: Dictionary = a_ref[idx]
-				var cur_c: int = int(e_ref.get("count", 0))
-				if cur_c > 0:
-					e_ref["count"] = cur_c - 1
-					player.add_item(int(e_ref.get("id", 0)), 1)
-					if cur_c - 1 <= 0:
-						a_ref.remove_at(idx)
-					GameState.play_sfx("pop")
-					_populate_chest()
-		)
-		row.add_child(b)
+		b.custom_minimum_size = Vector2(70, 52)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.10, 0.13, 0.20, 0.88)
+		sb.border_color = Color("#B87B3A") if slot_i < arr.size() else Color(0.32, 0.36, 0.44, 0.45)
+		sb.set_border_width_all(2 if slot_i < arr.size() else 1)
+		sb.set_corner_radius_all(8)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+		b.add_theme_stylebox_override("pressed", sb)
+		if slot_i < arr.size() and arr[slot_i] is Dictionary:
+			var entry: Dictionary = arr[slot_i]
+			var iid: int = int(entry.get("id", 0))
+			var icnt: int = int(entry.get("count", 0))
+			if iid > 0 and icnt > 0:
+				var ic := TextureRect.new()
+				ic.texture = TexFactory.get_item_icon(iid)
+				ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				ic.offset_left = 10; ic.offset_right = -10; ic.offset_top = 6; ic.offset_bottom = -10
+				ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(ic)
+				var cl := Label.new()
+				cl.text = str(icnt)
+				cl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				cl.offset_left = -28; cl.offset_right = -4; cl.offset_top = -17; cl.offset_bottom = -2
+				cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				cl.add_theme_font_size_override("font_size", 11)
+				cl.add_theme_color_override("font_color", Color.WHITE)
+				cl.add_theme_color_override("font_shadow_color", Color.BLACK)
+				cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(cl)
+				var idx: int = slot_i
+				b.pressed.connect(func() -> void:
+					var a_ref: Array = player.world.get_chest_items(_active_chest_cell)
+					if idx < a_ref.size():
+						var e_ref: Dictionary = a_ref[idx]
+						var cur_c: int = int(e_ref.get("count", 0))
+						if cur_c > 0:
+							e_ref["count"] = cur_c - 1
+							player.add_item(int(e_ref.get("id", 0)), 1)
+							if cur_c - 1 <= 0:
+								a_ref.remove_at(idx)
+							GameState.play_sfx("pop")
+							_populate_chest()
+				)
+		chest_grid.add_child(b)
 
 func _open_trade() -> void:
 	if trade_list == null or player == null:
@@ -1243,15 +1505,15 @@ func _open_trade() -> void:
 			_open_trade()
 		)
 		row.add_child(b)
-	trade_panel.visible = true
+	open_modal(ModalType.TRADE)
 
 func _toggle_pause() -> void:
-	if pause_panel == null:
-		return
-	pause_panel.visible = not pause_panel.visible
-	if pause_panel.visible and player != null:
-		player.save_progress(true)
-	get_tree().paused = pause_panel.visible
+	open_modal(ModalType.NONE if active_modal == ModalType.PAUSE else ModalType.PAUSE)
+
+func _on_mana(m_val: float, max_m_val: float) -> void:
+	if mana_bar != null:
+		mana_bar.max_value = maxf(1.0, max_m_val)
+		mana_bar.value = m_val
 
 func _on_vitals(h: float, hg: float) -> void:
 	if hp_bar != null:

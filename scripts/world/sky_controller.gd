@@ -17,6 +17,8 @@ var follow_target: Node3D = null
 var world_ref: VoxelWorld = null
 
 var is_raining: bool = false
+var day_factor: float = 1.0
+var horizon_color: Color = Color("#9AC4D8")
 var rain_intensity: float = 0.0
 var _weather_timer: float = 95.0 # Primera lluvia suave tras ~1.5 min de juego
 
@@ -40,8 +42,10 @@ func _ready() -> void:
 	env_res.tonemap_exposure = 0.88
 	env_res.tonemap_white = 1.2
 	env_res.fog_enabled = true
-	env_res.fog_density = 0.015
-	env_res.fog_sky_affect = 0.82
+	env_res.fog_mode = Environment.FOG_MODE_DEPTH
+	env_res.fog_depth_begin = 16.0
+	env_res.fog_depth_end = 30.0
+	env_res.fog_sky_affect = 0.88
 	world_env.environment = env_res
 	add_child(world_env)
 
@@ -161,9 +165,13 @@ func _process(delta: float) -> void:
 	sky_mat.sky_horizon_color = hor_col
 	sky_mat.ground_horizon_color = hor_col * 0.82
 
+	day_factor = day_f
+	horizon_color = hor_col
 	env_res.fog_light_color = hor_col
-	var base_fog: float = 0.020 if GameState.view_distance_chunks <= 2 else (0.014 if GameState.view_distance_chunks == 3 else 0.010)
-	env_res.fog_density = base_fog + rain_intensity * 0.012
+	var vd_chunks: float = float(GameState.view_distance_chunks)
+	var rain_pull: float = rain_intensity * 6.0
+	env_res.fog_depth_begin = maxf(16.0, (vd_chunks - 1.5) * float(VoxelWorld.CS) - rain_pull)
+	env_res.fog_depth_end = maxf(env_res.fog_depth_begin + 8.0, (vd_chunks - 0.15) * float(VoxelWorld.CS) - rain_pull)
 	env_res.ambient_light_energy = lerpf(0.24, 0.50, day_f) * lerpf(1.0, 0.82, rain_intensity)
 
 	var sun_dir: Vector3 = Vector3(cos(ang), sin(ang), 0.25).normalized()

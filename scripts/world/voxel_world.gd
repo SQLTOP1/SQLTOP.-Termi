@@ -81,6 +81,7 @@ var noise_detail := FastNoiseLite.new()
 var noise_cave := FastNoiseLite.new()
 var noise_temp := FastNoiseLite.new()
 var noise_humid := FastNoiseLite.new()
+var noise_ore := FastNoiseLite.new()
 
 var chunks: Dictionary = {} # Vector2i -> Dictionary
 var world_edits: Dictionary = {} # "x,y,z" -> int
@@ -140,6 +141,10 @@ func _ready() -> void:
 	noise_humid.seed = _world_seed_i + 90217
 	noise_humid.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise_humid.frequency = 0.0070
+
+	noise_ore.seed = _world_seed_i + 73319
+	noise_ore.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise_ore.frequency = 0.22
 
 	# Shader ligero GL Compatibility para Greedy Meshing real sobre terrain_atlas.png
 	var sh := Shader.new()
@@ -201,10 +206,10 @@ void fragment() {
 		foliage_mat.albedo_texture = f_tex_res as Texture2D
 	foliage_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	foliage_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	foliage_mat.alpha_scissor_threshold = 0.45
+	foliage_mat.alpha_scissor_threshold = 0.5
 	foliage_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	foliage_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	foliage_mat.albedo_color = Color(0.95, 1.0, 0.92, 1.0)
+	foliage_mat.albedo_color = Color(1.0, 0.99, 0.94, 1.0)
 
 func _exit_tree() -> void:
 	_mutex.lock()
@@ -345,12 +350,13 @@ func _process(delta: float) -> void:
 
 func _dispatch_chunk_worker(coord: Vector2i) -> void:
 	var edits_snap: Dictionary = _snapshot_edits_for_chunk(coord)
+	var nb_snap: Dictionary = _snapshot_neighbor_borders(coord)
 	var do_col: bool = enable_collision
 	_mutex.lock()
 	_in_flight[coord] = true
 	_mutex.unlock()
 	WorkerThreadPool.add_task(func() -> void:
-		var payload: Dictionary = _build_chunk_payload(coord, edits_snap, do_col)
+		var payload: Dictionary = _build_chunk_payload(coord, edits_snap, do_col, nb_snap)
 		_mutex.lock()
 		_in_flight.erase(coord)
 		if not _shutting_down:
@@ -372,6 +378,53 @@ func _snapshot_edits_for_chunk(coord: Vector2i) -> Dictionary:
 			if ex >= ox and ex < ox + CS and ez >= oz and ez < oz + CS:
 				snap[k] = world_edits[k]
 	return snap
+
+func _extract_border_slice(data: PackedInt32Array, side: String) -> PackedByteArray:
+	var sl := PackedByteArray()
+	sl.resize(CS * CH)
+	for y in range(CH):
+		for i in range(CS):
+			var v: int = 0
+			if side == "px":
+				v = data[_idx(0, y, i)]
+			elif side == "nx":
+				v = data[_idx(CS - 1, y, i)]
+			elif side == "pz":
+				v = data[_idx(i, y, 0)]
+			else: # nz
+				v = data[_idx(i, y, CS - 1)]
+			if _is_block_opaque_val(v):
+				sl[y * CS + i] = 1
+	return sl
+
+func _snapshot_neighbor_borders(coord: Vector2i) -> Dictionary:
+	var nb: Dictionary = {}
+	var c_px := Vector2i(coord.x + 1, coord.y)
+	var c_nx := Vector2i(coord.x - 1, coord.y)
+	var c_pz := Vector2i(coord.x, coord.y + 1)
+	var c_nz := Vector2i(coord.x, coord.y - 1)
+	if chunks.has(c_px):
+		nb["px"] = _extract_border_slice(chunks[c_px]["data"], "px")
+	if chunks.has(c_nx):
+		nb["nx"] = _extract_border_slice(chunks[c_nx]["data"], "nx")
+	if chunks.has(c_pz):
+		nb["pz"] = _extract_border_slice(chunks[c_pz]["data"], "pz")
+	if chunks.has(c_nz):
+		nb["nz"] = _extract_border_slice(chunks[c_nz]["data"], "nz")
+	return nb
+
+func _is_procedural_opaque_at(wx: int, y: int, wz: int) -> bool:
+	if y <= 1:
+		return true
+	var h: int = terrain_height(wx, wz)
+	if y > h:
+		return false
+	var depth: int = h - y
+	if y >= 6 and y <= 18 and depth >= 5:
+		var cn: float = noise_cave.get_noise_3d(float(wx), float(y) * 1.15, float(wz))
+		if cn > 0.34:
+			return false
+	return true
 
 func _acquire_chunk_nodes() -> Dictionary:
 	if not _chunk_node_pool.is_empty():
@@ -610,40 +663,70 @@ func get_dungeon_center_for_region(rx: int, rz: int) -> Dictionary:
 func _pick_underground_ore(wx: int, y: int, wz: int, depth: int, biome: int) -> int:
 	if depth < 3 or y <= 1:
 		return B.STONE
-	var vx: int = floori(float(wx) * 0.5)
-	var vy: int = floori(float(y) * 0.5)
-	var vz: int = floori(float(wz) * 0.5)
-	var r: float = _hash2(vx * 73 + vy * 151, vz * 97 - vy * 37)
-	# Montañas Nevadas: vetas ricas de Hierro y Titanio
-	if biome == Biome.SNOW_PEAKS:
-		if y <= 14 and r < 0.048: return B.ORE_TI
-		if y <= 34 and r < 0.140: return B.ORE_FE
-	if y <= 9:
-		if r < 0.025: return B.ORE_TI
-		if r < 0.048: return B.ORE_LI
-		if r < 0.072: return B.PRISM
-		if r < 0.105: return B.ORE_AU
-		if r < 0.135: return B.ORE_AG
-		if r < 0.170: return B.ORE_S
-	elif y <= 18:
-		if r < 0.032: return B.ORE_AU
-		if r < 0.062: return B.ORE_AG
-		if r < 0.095: return B.ORE_AL
-		if r < 0.145: return B.ORE_FE
-		if r < 0.185: return B.ORE_CU
-		if r < 0.215: return B.ORE_SN
-		if r < 0.245: return B.ORE_SI
-	else:
-		if r < 0.070: return B.ORE_C
-		if r < 0.112: return B.ORE_CU
-		if r < 0.142: return B.ORE_SN
-		if r < 0.168: return B.ORE_FE
+	var fx: float = float(wx)
+	var fy: float = float(y)
+	var fz: float = float(wz)
+
+	# Vetas agrupadas 3D con ruido Simplex (calibración realista sin confeti)
+	# Titanio y Prisma: y = 2..14 (~0.25% del volumen)
+	if y >= 2 and y <= 14:
+		var n_ti: float = noise_ore.get_noise_3d(fx + 113.0, fy * 1.15, fz - 71.0)
+		var ti_th: float = 0.72 if biome == Biome.SNOW_PEAKS else 0.77
+		if n_ti > ti_th:
+			return B.ORE_TI
+		var n_pr: float = noise_ore.get_noise_3d(fx - 211.0, fy * 1.2, fz + 149.0)
+		if n_pr > 0.78:
+			return B.PRISM
+		var n_li: float = noise_ore.get_noise_3d(fx + 331.0, fy * 1.15, fz + 257.0)
+		if n_li > 0.79:
+			return B.ORE_LI
+
+	# Plata y Oro: y = 4..24 (~0.5% del volumen)
+	if y >= 4 and y <= 24:
+		var n_au: float = noise_ore.get_noise_3d(fx + 419.0, fy * 1.1, fz - 313.0)
+		if n_au > 0.73:
+			return B.ORE_AU
+		var n_ag: float = noise_ore.get_noise_3d(fx - 521.0, fy * 1.1, fz + 401.0)
+		if n_ag > 0.73:
+			return B.ORE_AG
+		var n_s: float = noise_ore.get_noise_3d(fx + 613.0, fy * 1.1, fz + 509.0)
+		if n_s > 0.76:
+			return B.ORE_S
+		var n_al: float = noise_ore.get_noise_3d(fx - 701.0, fy * 1.1, fz - 617.0)
+		if n_al > 0.76:
+			return B.ORE_AL
+
+	# Hierro: y = 4..36 (~1.2% del volumen)
+	if y >= 4 and y <= 36:
+		var n_fe: float = noise_ore.get_noise_3d(fx + 811.0, fy * 1.05, fz - 727.0)
+		var fe_th: float = 0.65 if biome == Biome.SNOW_PEAKS else 0.68
+		if n_fe > fe_th:
+			return B.ORE_FE
+
+	# Cobre y Estaño: y = 6..44 (~1.5% cada uno) + Silicio raro
+	if y >= 6 and y <= 44:
+		var n_cu: float = noise_ore.get_noise_3d(fx - 919.0, fy, fz + 829.0)
+		if n_cu > 0.66:
+			return B.ORE_CU
+		var n_sn: float = noise_ore.get_noise_3d(fx + 1031.0, fy, fz - 941.0)
+		if n_sn > 0.66:
+			return B.ORE_SN
+		var n_si: float = noise_ore.get_noise_3d(fx - 1151.0, fy, fz - 1061.0)
+		if n_si > 0.76:
+			return B.ORE_SI
+
+	# Carbón: y = 6..52 (~2.2% del volumen)
+	if y >= 6 and y <= 52:
+		var n_c: float = noise_ore.get_noise_3d(fx + 1277.0, fy * 0.95, fz + 1187.0)
+		if n_c > 0.62:
+			return B.ORE_C
+
 	return B.STONE
 
 # ==============================================================================
 # PURE WORKER-THREAD CHUNK GENERATION + 2D GREEDY MESHING (100% THREAD-SAFE)
 # ==============================================================================
-func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool) -> Dictionary:
+func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool, nb_snap: Dictionary = {}) -> Dictionary:
 	var data := PackedInt32Array()
 	data.resize(CS * CH * CS)
 	var ox: int = coord.x * CS
@@ -779,7 +862,7 @@ func _build_chunk_payload(coord: Vector2i, edits_snap: Dictionary, do_col: bool)
 			if ex >= 0 and ex < CS and ez >= 0 and ez < CS and ey >= 2 and ey < CH:
 				data[_idx(ex, ey, ez)] = int(edits_snap[k])
 
-	return _build_meshes_from_data(coord, data, plants, cave_lights, ruin_chests, do_col)
+	return _build_meshes_from_data(coord, data, plants, cave_lights, ruin_chests, do_col, nb_snap)
 
 func _place_leaf_tree(data: PackedInt32Array, x: int, y0: int, z: int, leaf_blk: int) -> void:
 	for ty in range(4):
@@ -918,7 +1001,7 @@ func _is_block_opaque_val(v: int) -> bool:
 		return false
 	return un_s(v) == Shape.FULL
 
-func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Array, cave_lights: Array, ruin_chests: Array, do_col: bool) -> Dictionary:
+func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Array, cave_lights: Array, ruin_chests: Array, do_col: bool, nb_snap: Dictionary = {}) -> Dictionary:
 	var ox: int = coord.x * CS
 	var oz: int = coord.y * CS
 
@@ -928,6 +1011,15 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 	for i in range(CS * CH * CS):
 		if _is_block_opaque_val(data[i]):
 			opaque[i] = 1
+
+	var has_px: bool = nb_snap.has("px")
+	var has_nx: bool = nb_snap.has("nx")
+	var has_pz: bool = nb_snap.has("pz")
+	var has_nz: bool = nb_snap.has("nz")
+	var nb_px: PackedByteArray = nb_snap["px"] if has_px else PackedByteArray()
+	var nb_nx: PackedByteArray = nb_snap["nx"] if has_nx else PackedByteArray()
+	var nb_pz: PackedByteArray = nb_snap["pz"] if has_pz else PackedByteArray()
+	var nb_nz: PackedByteArray = nb_snap["nz"] if has_nz else PackedByteArray()
 
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -988,7 +1080,11 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 			var y_off: int = y * CS * CS + z * CS
 			for x in range(CS):
 				if opaque[y_off + x] == 1:
-					var exposed: bool = (z == CS - 1) or (opaque[y_off + CS + x] == 0)
+					var exposed: bool = false
+					if z == CS - 1:
+						exposed = (nb_pz[y * CS + x] == 0) if has_pz else (not _is_procedural_opaque_at(ox + x, y, oz + CS))
+					else:
+						exposed = (opaque[y_off + CS + x] == 0)
 					if exposed:
 						var a: int = un_a(data[y_off + x])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
@@ -1002,7 +1098,11 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 			var y_off: int = y * CS * CS + z * CS
 			for x in range(CS):
 				if opaque[y_off + x] == 1:
-					var exposed: bool = (z == 0) or (opaque[y_off - CS + x] == 0)
+					var exposed: bool = false
+					if z == 0:
+						exposed = (nb_nz[y * CS + x] == 0) if has_nz else (not _is_procedural_opaque_at(ox + x, y, oz - 1))
+					else:
+						exposed = (opaque[y_off - CS + x] == 0)
 					if exposed:
 						var a: int = un_a(data[y_off + x])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
@@ -1019,7 +1119,11 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 			var y_off: int = y * CS * CS + x
 			for z in range(CS):
 				if opaque[y_off + z * CS] == 1:
-					var exposed: bool = (x == CS - 1) or (opaque[y_off + z * CS + 1] == 0)
+					var exposed: bool = false
+					if x == CS - 1:
+						exposed = (nb_px[y * CS + z] == 0) if has_px else (not _is_procedural_opaque_at(ox + CS, y, oz + z))
+					else:
+						exposed = (opaque[y_off + z * CS + 1] == 0)
 					if exposed:
 						var a: int = un_a(data[y_off + z * CS])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
@@ -1033,7 +1137,11 @@ func _build_meshes_from_data(coord: Vector2i, data: PackedInt32Array, plants: Ar
 			var y_off: int = y * CS * CS + x
 			for z in range(CS):
 				if opaque[y_off + z * CS] == 1:
-					var exposed: bool = (x == 0) or (opaque[y_off + z * CS - 1] == 0)
+					var exposed: bool = false
+					if x == 0:
+						exposed = (nb_nx[y * CS + z] == 0) if has_nx else (not _is_procedural_opaque_at(ox - 1, y, oz + z))
+					else:
+						exposed = (opaque[y_off + z * CS - 1] == 0)
 					if exposed:
 						var a: int = un_a(data[y_off + z * CS])
 						var info: Dictionary = BLOCK_INFO.get(a, BLOCK_INFO[3])
@@ -1272,7 +1380,15 @@ func _emit_special_block(verts: PackedVector3Array, norms: PackedVector3Array, u
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.38, 0.0, 0.38), Vector3(0.24, 0.34, 0.24), B.SNOW, false, false)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.18, 0.32, 0.18), Vector3(0.64, 0.28, 0.64), a, false, true)
 		elif a == B.BED:
-			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.0, 0.04), Vector3(0.92, 0.48, 0.92), a, do_col)
+			# Cama real de 2 bloques de largo (estructura madera + 4 patas + cabecera + almohada blanca + edredón carmesí)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 0.05), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.05, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.81, 0.0, 1.81), Vector3(0.14, 0.20, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.18, 0.04), Vector3(0.92, 0.16, 1.92), B.PLANKS, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.04, 0.34, 0.04), Vector3(0.92, 0.44, 0.14), B.WOOD, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.10, 0.34, 0.20), Vector3(0.80, 0.20, 0.42), B.SNOW, do_col)
+			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.06, 0.34, 0.62), Vector3(0.88, 0.22, 1.32), a, do_col)
 		elif a == B.CHAIR:
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.16, 0.0, 0.16), Vector3(0.68, 0.48, 0.68), a, do_col)
 			_emit_box(verts, norms, uvs, uv2s, cols, col_faces, o + Vector3(0.16, 0.48, 0.16), Vector3(0.68, 0.50, 0.16), a, do_col)
@@ -1340,8 +1456,24 @@ func set_voxel(pos: Vector3i, val: int, record_edit: bool = true) -> void:
 	elif new_a == B.LANTERN_BLK or new_a == B.FURNACE:
 		_place_light_fx(pos, Color("#FFAA44") if new_a == B.FURNACE else Color("#FFE29A"), 8.5, 1.8)
 
-	# Reconstruir inmediatamente este chunk en el hilo principal (ultrarrápido con Greedy Meshing)
-	var payload: Dictionary = _build_meshes_from_data(c, data, ch["plants"], [], [], enable_collision)
+	# Reconstruir inmediatamente este chunk y el chunk vecino afectado si se editó un borde
+	_rebuild_chunk_sync(c)
+	if lx == 0:
+		_rebuild_chunk_sync(Vector2i(c.x - 1, c.y))
+	elif lx == CS - 1:
+		_rebuild_chunk_sync(Vector2i(c.x + 1, c.y))
+	if lz == 0:
+		_rebuild_chunk_sync(Vector2i(c.x, c.y - 1))
+	elif lz == CS - 1:
+		_rebuild_chunk_sync(Vector2i(c.x, c.y + 1))
+
+func _rebuild_chunk_sync(coord: Vector2i) -> void:
+	if not chunks.has(coord):
+		return
+	var ch: Dictionary = chunks[coord]
+	var data: PackedInt32Array = ch["data"]
+	var nb_snap: Dictionary = _snapshot_neighbor_borders(coord)
+	var payload: Dictionary = _build_meshes_from_data(coord, data, ch["plants"], [], [], enable_collision, nb_snap)
 	_apply_chunk_payload(payload)
 
 func get_ground_y(wx: float, wz: float) -> float:
@@ -1424,11 +1556,8 @@ func _place_light_fx(cell: Vector3i, col: Color, rng: float, eng: float, with_sm
 
 func spawn_drop(item_id: int, qty: int, world_pos: Vector3, player_ref: PlayerController = null) -> void:
 	var drop := ItemDrop.new()
-	drop.item_id = item_id
-	drop.qty = qty
-	drop.player_ref = player_ref
 	add_child(drop)
-	drop.global_position = world_pos + Vector3(0.0, 0.25, 0.0)
+	drop.setup(item_id, qty, self, player_ref, world_pos + Vector3(0.0, 0.25, 0.0))
 
 func spawn_block_particles(world_pos: Vector3, col: Color, count: int = 10) -> void:
 	var p := CPUParticles3D.new()
@@ -1460,6 +1589,25 @@ func get_chest_items(cell: Vector3i) -> Array:
 	if not chest_storage.has(k):
 		chest_storage[k] = []
 	return chest_storage[k] as Array
+
+func find_nearby_chests(pos: Vector3, radius: float = 6.0) -> Array[Vector3i]:
+	var found: Array[Vector3i] = []
+	var r_i: int = ceili(radius)
+	var cx: int = floori(pos.x)
+	var cy: int = floori(pos.y)
+	var cz: int = floori(pos.z)
+	var r2: float = radius * radius
+	for dx in range(-r_i, r_i + 1):
+		for dy in range(-r_i, r_i + 1):
+			for dz in range(-r_i, r_i + 1):
+				var cell := Vector3i(cx + dx, cy + dy, cz + dz)
+				if cell.y < 1 or cell.y >= CH:
+					continue
+				var center := Vector3(float(cell.x) + 0.5, float(cell.y) + 0.5, float(cell.z) + 0.5)
+				if center.distance_squared_to(pos) <= r2:
+					if un_a(get_voxel(cell)) == B.CHEST:
+						found.append(cell)
+	return found
 
 func serialize_world_edits() -> Dictionary:
 	return { "edits": world_edits.duplicate(), "chests": chest_storage.duplicate(true) }

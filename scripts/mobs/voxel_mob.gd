@@ -36,6 +36,11 @@ var alert_lbl: Label3D = null
 var _alert_hide_t: float = 0.0
 var _telegraph_t: float = 0.0
 var _core_mats: Array[StandardMaterial3D] = []
+var boss_phase: int = 1
+var _proj_cd: float = 2.8
+
+func is_tvelkron() -> bool:
+	return mob_type == "tvelkron_boss" or mob_type == "sylvarok_boss"
 
 var visual_root: Node3D = null
 var head_node: Node3D = null
@@ -63,9 +68,9 @@ func _ready() -> void:
 		max_hp = 360.0; move_speed = 3.1; is_hostile = true
 		add_to_group("hostile_mob")
 		add_to_group("boss_mob")
-	elif mob_type == "sylvarok_boss":
-		cap.radius = 0.72; cap.height = 3.2
-		max_hp = 260.0; move_speed = 2.8; is_hostile = true
+	elif mob_type == "tvelkron_boss" or mob_type == "sylvarok_boss":
+		cap.radius = 0.74; cap.height = 3.25
+		max_hp = 280.0; move_speed = 2.85; is_hostile = true
 		add_to_group("hostile_mob")
 		add_to_group("boss_mob")
 	elif mob_type == "ashstalker":
@@ -443,9 +448,11 @@ func _build_articulated_voxel_rig() -> void:
 			limbs.append(_part_tex(visual_root, Vector3(0.42, 1.24, 0.44), Vector3(0.42, 0.62, 0.0), "ash_armor", true, Color("#242A3C"), dark_emit))
 			limbs.append(_part_tex(visual_root, Vector3(0.40, 1.48, 0.42), Vector3(-0.94, 1.88, 0.0), "ash_armor", true, Color("#343E58"), dark_emit))
 			limbs.append(_part_tex(visual_root, Vector3(0.40, 1.48, 0.42), Vector3(0.94, 1.88, 0.0), "ash_armor", true, Color("#343E58"), dark_emit))
-		"sylvarok_boss":
-			var boss_emit := Color(0.08, 0.16, 0.10)
+		"tvelkron_boss", "sylvarok_boss":
+			var boss_emit := Color(0.10, 0.18, 0.12)
 			_part_tex(visual_root, Vector3(1.25, 1.35, 0.85), Vector3(0.0, 1.75, 0.0), "boss_bark", false, Color.WHITE, boss_emit)
+			if not body_mats.is_empty():
+				_core_mats.append(body_mats[body_mats.size() - 1])
 			_part_tex(visual_root, Vector3(1.35, 0.34, 0.92), Vector3(0.0, 2.48, 0.0), "boss_moss", false, Color.WHITE, boss_emit)
 			head_node = _part_tex(visual_root, Vector3(0.74, 0.66, 0.72), Vector3(0.0, 2.86, 0.12), "boss_bark", false, Color.WHITE, boss_emit)
 			_eye(head_node, Vector3(-0.18, 0.06, 0.37), Color("#FFE055"), true)
@@ -476,16 +483,64 @@ func _build_articulated_voxel_rig() -> void:
 			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(-0.38, 1.06, 0.06), "ash_armor", true, Color.WHITE, ash_emit))
 			limbs.append(_part_tex(visual_root, Vector3(0.18, 0.74, 0.18), Vector3(0.38, 1.06, 0.06), "ash_armor", true, Color.WHITE, ash_emit))
 
+func _spawn_damage_number(amt: float) -> void:
+	var parent_n: Node = get_parent()
+	if parent_n == null:
+		return
+	var lbl := Label3D.new()
+	lbl.text = "-%d" % maxi(1, int(roundf(amt)))
+	lbl.font_size = 56
+	lbl.pixel_size = 0.008
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.outline_size = 10
+	lbl.outline_modulate = Color(0.08, 0.05, 0.05, 0.95)
+	lbl.modulate = Color("#FFE055") if amt >= 20.0 else Color("#FF6A58")
+	parent_n.add_child(lbl)
+	var jx: float = randf_range(-0.35, 0.35)
+	var jz: float = randf_range(-0.35, 0.35)
+	lbl.global_position = global_position + Vector3(jx, 1.85, jz)
+	var tw: Tween = lbl.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(lbl, "global_position:y", lbl.global_position.y + 1.15, 0.72).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.72).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(lbl.queue_free)
+
+func _fire_boss_orb(dir_v: Vector3, spd_v: float, dmg_v: float) -> void:
+	var parent_n: Node = get_parent()
+	if parent_n == null or world_ref == null:
+		return
+	var proj := MagicProjectile.new()
+	parent_n.add_child(proj)
+	proj.setup("boss_orb", global_position + Vector3(0.0, 2.15, 0.0), dir_v, spd_v, dmg_v, world_ref, false)
+
 func take_damage(amt: float, push_dir: Vector3) -> void:
 	if state == FSM.DEAD or decorative_mode:
 		return
 	hp = maxf(0.0, hp - amt)
-	_hurt_t = 0.28
-	_aggro_t = 12.0
-	velocity.x = push_dir.x * 8.2
-	velocity.z = push_dir.z * 8.2
-	velocity.y = 5.4
+	_hurt_t = 0.12
+	_aggro_t = 14.0
+	var kb: float = 4.6 if (is_tvelkron() or mob_type == "prism_guardian") else 8.4
+	velocity.x = push_dir.x * kb
+	velocity.z = push_dir.z * kb
+	velocity.y = 3.2 if (is_tvelkron() or mob_type == "prism_guardian") else 5.2
 	GameState.play_sfx("hit")
+	_spawn_damage_number(amt)
+	if world_ref != null:
+		world_ref.spawn_block_particles(global_position + Vector3(0.0, 1.1, 0.0), Color("#FF745C"), 7)
+	# Transición a Fase 2 de Tvelkron (<= 50% HP)
+	if is_tvelkron() and boss_phase == 1 and hp > 0.0 and hp <= max_hp * 0.5:
+		boss_phase = 2
+		move_speed = 4.05
+		GameState.play_sfx("roar")
+		for bm in body_mats:
+			bm.emission_enabled = true
+			bm.emission = Color("#FF6A28")
+			bm.emission_energy_multiplier = 0.72
+		if world_ref != null:
+			world_ref.spawn_block_particles(global_position + Vector3(0.0, 1.8, 0.0), Color("#FF9E32"), 22)
+		if player_ref != null and is_instance_valid(player_ref):
+			player_ref.emit_signal("notify_corner", "¡TVELKRON ruge y desata su FASE 2!")
 
 	if hp_bar_root != null and hp_bar_fill != null:
 		hp_bar_root.visible = true
@@ -528,13 +583,14 @@ func _spawn_death_drops() -> void:
 	elif mob_type == "ashstalker":
 		world_ref.spawn_drop(VoxelWorld.B.PRISM, 2, pos, player_ref)
 		world_ref.spawn_drop(30, 2, pos + Vector3(0.25, 0.0, 0.0), player_ref)
-	elif mob_type == "sylvarok_boss":
-		world_ref.spawn_drop(56, 1, pos, player_ref)
+	elif is_tvelkron():
+		world_ref.spawn_drop(147, 1, pos, player_ref)
+		world_ref.spawn_drop(56, 2, pos + Vector3(0.35, 0.0, 0.2), player_ref)
 		world_ref.spawn_drop(VoxelWorld.B.PRISM, 4, pos + Vector3(0.4, 0.0, 0.0), player_ref)
 		world_ref.spawn_drop(48, 2, pos + Vector3(-0.4, 0.0, 0.0), player_ref)
 		if player_ref != null and is_instance_valid(player_ref):
-			player_ref.add_xp(80)
-			player_ref.emit_signal("notify_corner", "¡Sylvarok derrotado! +80 XP")
+			player_ref.add_xp(100)
+			player_ref.emit_signal("notify_corner", "¡TVELKRON derrotado! +100 XP y Núcleo de Prisma")
 	elif mob_type == "prism_guardian":
 		world_ref.spawn_drop(147, 2, pos, player_ref) # Núcleo de Prisma x2
 		world_ref.spawn_drop(52, 4, pos + Vector3(0.5, 0.0, 0.0), player_ref) # Aleación Titanio x4
@@ -574,6 +630,7 @@ func _physics_process(delta: float) -> void:
 	_hurt_t = maxf(0.0, _hurt_t - delta)
 	_aggro_t = maxf(0.0, _aggro_t - delta)
 	_atk_cd = maxf(0.0, _atk_cd - delta)
+	_proj_cd = maxf(0.0, _proj_cd - delta)
 	_atk_anim = maxf(0.0, _atk_anim - delta)
 	_cat_alert_cd = maxf(0.0, _cat_alert_cd - delta)
 	_cat_ore_cd = maxf(0.0, _cat_ore_cd - delta)
@@ -652,7 +709,7 @@ func _physics_process(delta: float) -> void:
 					if d_node is ItemDrop:
 						var idrop := d_node as ItemDrop
 						if is_instance_valid(idrop) and idrop.global_position.distance_to(global_position) < 5.0:
-							player_ref.add_item(idrop.item_id, idrop.qty)
+							player_ref.add_item(idrop.item_id, idrop.item_qty)
 							GameState.play_sfx("pop")
 							idrop.queue_free()
 
@@ -708,8 +765,9 @@ func _physics_process(delta: float) -> void:
 		elif is_hostile and not GameState.creative_mode:
 			var feared_by_light: bool = (mob_type == "ashstalker" and light_r > 1.0 and dist < light_r * 0.75)
 			var is_pg: bool = (mob_type == "prism_guardian")
-			var atk_r: float = 4.2 if is_pg else (3.0 if mob_type == "sylvarok_boss" else 2.2)
-			var active_aggro: bool = is_night or mob_type == "sylvarok_boss" or is_pg or _aggro_t > 0.0
+			var is_tv: bool = is_tvelkron()
+			var atk_r: float = 4.2 if is_pg else (3.4 if is_tv else 2.2)
+			var active_aggro: bool = is_night or is_tv or is_pg or _aggro_t > 0.0
 			if _telegraph_t > 0.0:
 				_telegraph_t -= delta
 				state = FSM.ATTACK
@@ -719,34 +777,53 @@ func _physics_process(delta: float) -> void:
 					cm.emission = Color("#FF66F0") if int(_telegraph_t * 20.0) % 2 == 0 else Color("#FFFFFF")
 				if _telegraph_t <= 0.0:
 					for cm in _core_mats:
-						cm.emission = Color(0.28, 0.95, 0.92)
-					_atk_cd = 1.9
+						cm.emission = Color("#FF6A28") if (is_tv and boss_phase >= 2) else (Color(0.10, 0.18, 0.12) if is_tv else Color(0.28, 0.95, 0.92))
+					_atk_cd = 1.35 if (is_tv and boss_phase >= 2) else 1.85
 					_atk_anim = 0.45
+					if is_tv and boss_phase >= 2:
+						# Embiste rápido hacia el jugador en Fase 2
+						velocity.x += (flat_to_p.x / dist) * 7.5
+						velocity.z += (flat_to_p.z / dist) * 7.5
 					if world_ref != null:
-						world_ref.spawn_block_particles(global_position + Vector3(0.0, 1.4, 0.0), Color("#46FFF4"), 16)
-					if dist <= atk_r + 1.1 and dy < 3.0:
-						player_ref.take_player_damage(22.0, (flat_to_p / dist) * 1.4)
+						world_ref.spawn_block_particles(global_position + Vector3(0.0, 1.4, 0.0), Color("#FF9E32") if is_tv else Color("#46FFF4"), 16)
+					if dist <= atk_r + 1.2 and dy < 3.0:
+						var b_dmg: float = 22.0 if is_pg else (21.0 if boss_phase >= 2 else 16.0)
+						player_ref.take_player_damage(b_dmg, (flat_to_p / dist) * 1.4)
 			elif feared_by_light:
 				state = FSM.FLEE
 				wish_dir = -flat_to_p / dist
 				spd = move_speed * 1.15
-			elif dist <= atk_r and dy < 2.6 and active_aggro:
+			elif dist <= atk_r and dy < 2.8 and active_aggro:
 				state = FSM.ATTACK
 				var look_h: float = atan2(flat_to_p.x, flat_to_p.z)
 				visual_root.rotation.y = lerp_angle(visual_root.rotation.y, look_h, minf(1.0, delta * 8.0))
 				if _atk_cd <= 0.0 and _has_line_of_sight_to_player():
-					if is_pg:
-						_telegraph_t = 0.55
+					if is_pg or is_tv:
+						_telegraph_t = 0.42 if (is_tv and boss_phase >= 2) else 0.55
 						GameState.play_sfx("mine_ore")
 					else:
 						_atk_cd = 1.35
 						_atk_anim = 0.35
-						var dmg: float = 18.0 if mob_type == "sylvarok_boss" else (9.0 if mob_type == "skeleton" else 11.0)
+						var dmg: float = 9.0 if mob_type == "skeleton" else 11.0
 						player_ref.take_player_damage(dmg, flat_to_p / dist)
-			elif dist < 24.0 and active_aggro:
+			elif dist < 30.0 and active_aggro:
 				state = FSM.CHASE
 				wish_dir = flat_to_p / dist
 				spd = move_speed
+				# Ataque a distancia de Tvelkron: 1 proyectil lento en Fase 1, ráfaga de 2 en Fase 2
+				if is_tv and dist > 5.5 and dist < 24.0 and _proj_cd <= 0.0 and _has_line_of_sight_to_player():
+					var aim_p: Vector3 = (player_ref.global_position + Vector3(0.0, 1.0, 0.0)) - (global_position + Vector3(0.0, 2.15, 0.0))
+					if boss_phase >= 2:
+						_proj_cd = 2.6
+						var dir_l: Vector3 = aim_p.normalized().rotated(Vector3.UP, 0.14)
+						var dir_r: Vector3 = aim_p.normalized().rotated(Vector3.UP, -0.14)
+						_fire_boss_orb(dir_l, 15.0, 14.0)
+						_fire_boss_orb(dir_r, 15.0, 14.0)
+						GameState.play_sfx("magic")
+					else:
+						_proj_cd = 3.6
+						_fire_boss_orb(aim_p.normalized(), 10.5, 11.0)
+						GameState.play_sfx("magic")
 			else:
 				_tick_wander()
 				if state == FSM.PATROL:
@@ -777,11 +854,16 @@ func _physics_process(delta: float) -> void:
 	else:
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta
-		# Flotación solo en agua real
-		if world_ref != null and world_ref.is_water_at(global_position + Vector3(0.0, 0.35, 0.0)):
-			velocity.y = lerpf(velocity.y, 2.5, minf(1.0, delta * 5.0))
-		velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, 9.0 * delta))
-		velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, 9.0 * delta))
+		# Flotación orgánica en agua real (sin deslizamiento rígido)
+		var in_mob_water: bool = world_ref != null and world_ref.is_water_at(global_position + Vector3(0.0, 0.42, 0.0))
+		if in_mob_water:
+			var bob_f: float = 1.6 + sin(_breath_t * 1.8) * 0.65
+			velocity.y = lerpf(velocity.y, bob_f, minf(1.0, delta * 4.5))
+			velocity.x = lerpf(velocity.x, wish_dir.x * spd * 0.58, minf(1.0, 3.8 * delta))
+			velocity.z = lerpf(velocity.z, wish_dir.z * spd * 0.58, minf(1.0, 3.8 * delta))
+		else:
+			velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, 9.0 * delta))
+			velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, 9.0 * delta))
 		move_and_slide()
 		if global_position.y < 2.2:
 			global_position.y = 2.2

@@ -11,6 +11,9 @@ var _age: float = 0.0
 var _visual: MeshInstance3D = null
 var _grounded_y: float = 2.0
 
+func _ready() -> void:
+	add_to_group("item_drop")
+
 func setup(p_id: int, p_qty: int, p_world: VoxelWorld, p_player: PlayerController, spawn_pos: Vector3) -> void:
 	item_id = p_id
 	item_qty = p_qty
@@ -41,17 +44,19 @@ func _build_visual() -> void:
 	var atlas_bid: int = _item_to_atlas_block(item_id)
 
 	if atlas_bid > 0:
-		# Minicubo 3D con recorte UV exacto de la textura real del bloque (material compartido)
+		# Minicubo 3D visible (escala 0.38) con recorte UV exacto de la textura real del bloque
 		_visual.mesh = TexFactory.get_drop_block_mesh(atlas_bid)
 		_visual.material_override = TexFactory.get_shared_atlas_material()
+		_visual.scale = Vector3(1.42, 1.42, 1.42)
 	elif (item_id >= 30 and item_id <= 40) or item_id == 8:
-		# Pepita / mineral crudo 3D reconocible con brillo metálico/cristal (material compartido)
+		# Pepita / mineral crudo 3D reconocible con brillo metálico/cristal
 		_visual.mesh = TexFactory.get_drop_nugget_mesh()
 		_visual.material_override = TexFactory.get_drop_nugget_mat(item_id)
+		_visual.scale = Vector3(1.38, 1.38, 1.38)
 	else:
-		# Ítems planos 3D (herramientas, carne, lana, lingotes) con material compartido
+		# Ítems planos 3D (escala 0.38 bien visible en pantalla móvil)
 		var qm := BoxMesh.new()
-		qm.size = Vector3(0.30, 0.30, 0.05)
+		qm.size = Vector3(0.38, 0.38, 0.065)
 		_visual.mesh = qm
 		_visual.material_override = TexFactory.get_drop_flat_mat(item_id)
 
@@ -64,8 +69,8 @@ func _process(delta: float) -> void:
 		return
 
 	if _visual != null:
-		_visual.rotate_y(delta * 2.4)
-		_visual.position.y = 0.22 + sin(_age * 3.8) * 0.06
+		_visual.rotate_y(delta * 2.8)
+		_visual.position.y = 0.28 + sin(_age * 4.2) * 0.08
 
 	if player == null or not is_instance_valid(player):
 		player = get_tree().get_first_node_in_group("player") as PlayerController
@@ -81,8 +86,8 @@ func _process(delta: float) -> void:
 			if cat_node.global_position.distance_to(global_position) < 3.2:
 				cat_pull = true
 
-		if dist < 2.4 or cat_pull:
-			var pull: float = lerpf(12.0, 6.2, clampf(dist / 3.2, 0.0, 1.0))
+		if dist < 2.8 or cat_pull:
+			var pull: float = lerpf(13.5, 6.8, clampf(dist / 3.4, 0.0, 1.0))
 			global_position += diff.normalized() * pull * delta
 			if dist < 0.70 or (cat_pull and dist < 2.5):
 				player.add_item(item_id, item_qty)

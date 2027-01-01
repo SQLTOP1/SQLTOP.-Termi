@@ -221,7 +221,7 @@ func _build_menu_ui() -> void:
 	)
 	menu_col.add_child(btn_guide)
 
-	# Insignia compacta SQLTOP + v2.5.2 en la esquina inferior derecha
+	# Insignia compacta SQLTOP + v2.6.2 en la esquina inferior derecha
 	var badge := PanelContainer.new()
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	badge.offset_left = -228; badge.offset_right = -24
@@ -250,7 +250,7 @@ func _build_menu_ui() -> void:
 	bh.add_child(b_ic)
 
 	var b_lbl := Label.new()
-	b_lbl.text = "SQLTOP · v2.5.2"
+	b_lbl.text = "SQLTOP · v2.6.2"
 	b_lbl.add_theme_font_size_override("font_size", 13)
 	b_lbl.add_theme_color_override("font_color", Color("#F6EAD8"))
 	bh.add_child(b_lbl)

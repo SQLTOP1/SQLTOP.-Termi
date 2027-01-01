@@ -157,6 +157,10 @@ static func get_item_name(id: int) -> String:
 		145: return "Botas de Titanio"
 		146: return "Pan Artesanal"
 		147: return "Núcleo de Prisma"
+		148: return "Bastón de Prisma"
+		149: return "Botas de Viento"
+		150: return "Amuleto Aéreo"
+		151: return "Anillo de Minero"
 		_: return "Ítem"
 
 static func get_tier_color(tier: int) -> Color:
@@ -222,6 +226,10 @@ static func get_item_color(id: int) -> Color:
 		142, 143, 144, 145: return Color("#74DCF4")
 		146: return Color("#D8A04C")
 		147: return Color("#46FFF4")
+		148: return Color("#68E8FF")
+		149: return Color("#56D896")
+		150: return Color("#88D4FF")
+		151: return Color("#F4C442")
 		_:
 			if id >= 60 and id <= 68: return get_tier_color(id - 60)
 			if id >= 70 and id <= 78: return get_tier_color(id - 70)
@@ -671,6 +679,43 @@ static func get_item_icon(id: int) -> ImageTexture:
 						img.set_pixel(x, y, Color("#56FFF5") if (x + y) % 2 == 0 else Color("#28D8E4"))
 					else:
 						img.set_pixel(x, y, Color("#8A44F6"))
+	elif id == 148:
+		# Bastón de Prisma (vara oscura con cristal cian-violeta luminoso)
+		for i in range(2, 11):
+			img.set_pixel(i, 15 - i, Color("#62422A"))
+			img.set_pixel(i + 1, 15 - i, Color("#422A18"))
+		img.set_pixel(10, 5, Color("#F4C842")); img.set_pixel(11, 6, Color("#F4C842"))
+		for y in range(2, 6):
+			for x in range(10, 14):
+				var c_st: Color = Color("#FFFFFF") if (x == 11 and y == 3) else (Color("#46FFF4") if (x + y) % 2 == 0 else Color("#9C54FF"))
+				img.set_pixel(x, y, c_st)
+	elif id == 149:
+		# Botas de Viento (botas verde esmeralda con alas blancas)
+		for y in range(6, 14):
+			for x in range(3, 7): img.set_pixel(x, y, Color("#3CA872") if y < 12 else Color("#245E42"))
+			for x in range(9, 13): img.set_pixel(x, y, Color("#3CA872") if y < 12 else Color("#245E42"))
+		img.set_pixel(2, 7, Color("#F4F8FF")); img.set_pixel(1, 6, Color("#D6F2FF"))
+		img.set_pixel(13, 7, Color("#F4F8FF")); img.set_pixel(14, 6, Color("#D6F2FF"))
+	elif id == 150:
+		# Amuleto Aéreo (colgante dorado con gema celeste)
+		for x in range(5, 11):
+			img.set_pixel(x, 3, Color("#E8B838"))
+		img.set_pixel(5, 4, Color("#E8B838")); img.set_pixel(10, 4, Color("#E8B838"))
+		for y in range(5, 13):
+			for x in range(5, 11):
+				var md2: float = absf(float(x) - 7.5) + absf(float(y) - 8.5)
+				if md2 <= 3.6:
+					img.set_pixel(x, y, Color("#FFFFFF") if md2 <= 1.2 else (Color("#78E8FF") if md2 <= 2.4 else Color("#E8B838")))
+	elif id == 151:
+		# Anillo de Minero (aro dorado con gema ámbar brillante)
+		for y in range(4, 13):
+			for x in range(4, 12):
+				var dx: float = float(x) - 7.5
+				var dy: float = float(y) - 8.5
+				var r2: float = dx * dx + dy * dy
+				if r2 >= 5.0 and r2 <= 13.5:
+					img.set_pixel(x, y, Color("#F6C844") if y < 9 else Color("#B88420"))
+		img.set_pixel(7, 3, Color("#FF7834")); img.set_pixel(8, 3, Color("#FFE266")); img.set_pixel(7, 4, Color("#FFE266")); img.set_pixel(8, 4, Color("#FF7834"))
 
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_icon_cache[id] = tex

@@ -2,8 +2,10 @@ extends CharacterBody3D
 class_name PlayerController
 
 signal vitals_changed(hp: float, hunger: float)
+signal mana_changed(mana_val: float, max_mana_val: float)
 signal rpg_changed(level: int, xp: int, xp_need: int)
 signal inventory_changed()
+signal accessories_changed()
 signal notify_corner(msg: String)
 signal mining_progress(pct: float)
 signal mission_updated(text: String)
@@ -40,6 +42,11 @@ var slab_mode: bool = false
 var hp: float = 100.0
 var max_hp: float = 100.0
 var hunger: float = 100.0
+var mana: float = 100.0
+var max_mana: float = 100.0
+var _ranged_cd: float = 0.0
+var _can_double_jump: bool = false
+var accessories: Array[int] = [0, 0, 0]
 var rpg_level: int = 1
 var rpg_xp: int = 0
 var saved_tomate_pos: Vector3 = Vector3.ZERO
@@ -124,8 +131,64 @@ func _ready() -> void:
 func get_xp_needed() -> int:
 	return rpg_level * 100
 
+func is_accessory_item(id: int) -> bool:
+	return id == 149 or id == 150 or id == 151
+
+func has_accessory(id: int) -> bool:
+	return accessories.has(id)
+
+func equip_accessory_from_slot(inv_slot: int) -> bool:
+	if inv_slot < 0 or inv_slot >= inventory.size():
+		return false
+	var it: Dictionary = inventory[inv_slot]
+	var iid: int = int(it.get("id", 0))
+	var cnt: int = int(it.get("count", 0))
+	if not is_accessory_item(iid) or cnt <= 0:
+		return false
+	if accessories.has(iid):
+		emit_signal("notify_corner", "Ya tienes equipado %s" % TexFactory.get_item_name(iid))
+		return false
+	var target_idx: int = -1
+	for i in range(accessories.size()):
+		if accessories[i] == 0:
+			target_idx = i
+			break
+	if target_idx == -1:
+		var old_id: int = accessories[0]
+		accessories[0] = iid
+		it["count"] = cnt - 1
+		if int(it["count"]) <= 0:
+			it["id"] = 0
+		add_item(old_id, 1)
+	else:
+		accessories[target_idx] = iid
+		it["count"] = cnt - 1
+		if int(it["count"]) <= 0:
+			it["id"] = 0
+	GameState.play_sfx("craft")
+	emit_signal("accessories_changed")
+	emit_signal("inventory_changed")
+	_sync_hand_visual()
+	emit_signal("notify_corner", "Accesorio equipado: %s" % TexFactory.get_item_name(iid))
+	return true
+
+func unequip_accessory(acc_idx: int) -> void:
+	if acc_idx < 0 or acc_idx >= accessories.size():
+		return
+	var iid: int = accessories[acc_idx]
+	if iid <= 0:
+		return
+	accessories[acc_idx] = 0
+	add_item(iid, 1)
+	GameState.play_sfx("pop")
+	emit_signal("accessories_changed")
+	emit_signal("notify_corner", "Accesorio guardado: %s" % TexFactory.get_item_name(iid))
+
 func get_rpg_mine_mult() -> float:
-	return 1.0 + float(rpg_level - 1) * 0.06
+	var base_m: float = 1.0 + float(rpg_level - 1) * 0.06
+	if has_accessory(151):
+		base_m *= 1.35
+	return base_m
 
 func get_rpg_dmg_bonus() -> float:
 	return float(rpg_level - 1) * 1.5
@@ -267,7 +330,15 @@ func trigger_jump() -> void:
 		return
 	if is_on_floor():
 		velocity.y = JUMP_VELOCITY
+		_can_double_jump = true
 		GameState.play_sfx("jump")
+	elif _can_double_jump and has_accessory(150):
+		_can_double_jump = false
+		velocity.y = JUMP_VELOCITY * 0.96
+		_fall_start_y = global_position.y
+		GameState.play_sfx("magic")
+		if world != null:
+			world.spawn_block_particles(global_position + Vector3(0.0, 0.2, 0.0), Color("#88E8FF"), 8)
 
 func _get_sword_damage(item_id: int) -> float:
 	if item_id >= 60 and item_id <= 68:
@@ -332,22 +403,64 @@ func _tier_name(tier: int) -> String:
 		4: return "Acero"
 		_: return "Madera"
 
+func _fire_player_projectile(proj_kind: String, speed_v: float, dmg_v: float) -> void:
+	if camera == null or world == null:
+		return
+	var parent_n: Node = get_parent()
+	if parent_n == null:
+		return
+	var aim_dir: Vector3 = -camera.global_transform.basis.z
+	var spawn_p: Vector3 = camera.global_position + aim_dir * 0.75 - Vector3(0.0, 0.08, 0.0)
+	var proj := MagicProjectile.new()
+	parent_n.add_child(proj)
+	proj.setup(proj_kind, spawn_p, aim_dir, speed_v, dmg_v, world, true)
+
 func start_mine_or_attack() -> void:
 	if ray == null or camera == null:
 		return
 	var sel_id: int = int(inventory[selected_slot].get("id", 0))
 	var sel_cnt: int = int(inventory[selected_slot].get("count", 0))
-	var extra_reach: float = 12.0 if (sel_id == 126 and count_item(127) > 0) else (float(sel_id - 60) * 0.22 if (sel_id >= 60 and sel_id <= 68) else 0.0)
+	var has_held: bool = sel_cnt > 0 or GameState.creative_mode
+	# Combate a distancia: Arco de Caza (126) con flechas físicas con gravedad
+	if sel_id == 126 and has_held:
+		if _ranged_cd > 0.0:
+			return
+		if not GameState.creative_mode and count_item(127) <= 0:
+			emit_signal("notify_corner", "Sin Flechas para el Arco")
+			return
+		consume_item(127, 1)
+		_ranged_cd = 0.36
+		_fire_player_projectile("arrow", 28.0, 26.0 + get_rpg_dmg_bonus())
+		GameState.play_sfx("bow")
+		if fp_hand != null:
+			fp_hand.trigger_swing()
+		return
+	# Combate mágico: Bastón de Prisma (148) consume Maná regenerable
+	if sel_id == 148 and has_held:
+		if _ranged_cd > 0.0:
+			return
+		var mana_cost: float = 18.0
+		if not GameState.creative_mode and mana < mana_cost:
+			emit_signal("notify_corner", "Maná insuficiente")
+			return
+		if not GameState.creative_mode:
+			mana = maxf(0.0, mana - mana_cost)
+			emit_signal("mana_changed", mana, max_mana)
+		_ranged_cd = 0.32
+		_fire_player_projectile("prism_bolt", 26.0, 32.0 + get_rpg_dmg_bonus())
+		GameState.play_sfx("magic")
+		if fp_hand != null:
+			fp_hand.trigger_swing()
+		return
+	var extra_reach: float = float(sel_id - 60) * 0.22 if (sel_id >= 60 and sel_id <= 68) else 0.0
 	ray.target_position = Vector3(0.0, 0.0, -(5.6 + extra_reach))
 	ray.force_raycast_update()
 	if ray.is_colliding():
 		var col: Object = ray.get_collider()
 		if col != null and col.has_method("take_damage"):
-			var dmg: float = _get_sword_damage(sel_id) if (sel_cnt > 0 or GameState.creative_mode) else 14.0
+			var dmg: float = (_get_sword_damage(sel_id) if has_held else 14.0) + get_rpg_dmg_bonus()
 			var push: Vector3 = -camera.global_transform.basis.z
 			push.y = 0.0
-			if sel_id == 126 and count_item(127) > 0:
-				consume_item(127, 1)
 			col.call("take_damage", dmg, push.normalized())
 			if fp_hand != null:
 				fp_hand.trigger_swing()
@@ -508,17 +621,9 @@ func trigger_place_or_use() -> void:
 						emit_signal("notify_corner", "Punto de reaparición guardado en la cama")
 					return
 				elif hit_bid == VoxelWorld.B.CAMPFIRE:
-					if count_item(23) > 0:
-						consume_item(23, 1)
-						add_item(26, 1) # Carne Asada
-						GameState.play_sfx("cook")
-						world.spawn_block_particles(Vector3(float(hit_cell.x) + 0.5, float(hit_cell.y) + 0.7, float(hit_cell.z) + 0.5), Color("#FFAE38"), 10)
-						emit_signal("notify_corner", "¡Carne Asada cocinada en la fogata!")
-						advance_mission(3)
-						return
-					else:
-						emit_signal("notify_corner", "Necesitas Carne Cruda para cocinar en la fogata")
-						return
+					GameState.play_sfx("pop")
+					emit_signal("open_furnace")
+					return
 
 	if not GameState.creative_mode and cnt <= 0:
 		return
@@ -732,8 +837,15 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("ui_accept"):
 			trigger_jump()
 
+	_ranged_cd = maxf(0.0, _ranged_cd - delta)
+	if mana < max_mana:
+		mana = minf(max_mana, mana + 12.0 * delta)
+		emit_signal("mana_changed", mana, max_mana)
+	if is_on_floor():
+		_can_double_jump = true
+	var walk_v: float = WALK_SPEED * (1.25 if has_accessory(149) else 1.0)
 	var dir: Vector3 = (transform.basis * Vector3(inp.x, 0.0, inp.y)).normalized()
-	var spd: float = FLY_SPEED if is_flying else (SWIM_SPEED if is_in_water else (CROUCH_SPEED if is_crouching else WALK_SPEED))
+	var spd: float = FLY_SPEED if is_flying else (SWIM_SPEED if is_in_water else (CROUCH_SPEED if is_crouching else walk_v))
 	var accel: float = 14.0 if (is_on_floor() or is_flying) else (6.0 if is_in_water else 4.5)
 	velocity.x = lerpf(velocity.x, dir.x * spd, minf(1.0, accel * delta))
 	velocity.z = lerpf(velocity.z, dir.z * spd, minf(1.0, accel * delta))
@@ -896,6 +1008,77 @@ func _update_mining(delta: float) -> void:
 			crack_overlay.visible = false
 		emit_signal("mining_progress", 0.0)
 
+func sort_inventory() -> void:
+	# Agrupa pilas duplicadas y ordena la mochila (slots 7..23) por categoría e ID sin tocar la hotbar (0..6)
+	var merged: Dictionary = {}
+	for i in range(7, inventory.size()):
+		var it: Dictionary = inventory[i]
+		var iid: int = int(it.get("id", 0))
+		var cnt: int = int(it.get("count", 0))
+		if iid > 0 and cnt > 0:
+			merged[iid] = int(merged.get(iid, 0)) + cnt
+		inventory[i] = { "id": 0, "count": 0 }
+	var ids: Array[int] = []
+	for k_raw in merged.keys():
+		ids.append(int(k_raw))
+	ids.sort()
+	var idx: int = 7
+	for iid_s: int in ids:
+		if idx >= inventory.size():
+			break
+		inventory[idx] = { "id": iid_s, "count": int(merged[iid_s]) }
+		idx += 1
+	GameState.play_sfx("pop")
+	emit_signal("inventory_changed")
+	emit_signal("notify_corner", "Mochila ordenada")
+
+func quick_stack_to_nearby_chests() -> int:
+	if world == null:
+		return 0
+	var nearby: Array[Vector3i] = world.find_nearby_chests(global_position, 6.0)
+	if nearby.is_empty():
+		emit_signal("notify_corner", "No hay cofres a menos de 6 bloques")
+		return 0
+	var moved_total: int = 0
+	for cell: Vector3i in nearby:
+		var c_arr: Array = world.get_chest_items(cell)
+		var chest_ids: Dictionary = {}
+		for ci_raw in c_arr:
+			if ci_raw is Dictionary:
+				var ci: Dictionary = ci_raw
+				if int(ci.get("count", 0)) > 0:
+					chest_ids[int(ci.get("id", 0))] = true
+		if chest_ids.is_empty():
+			continue
+		# Solo mueve desde mochila (7..23), NUNCA toca la hotbar (0..6)
+		for i in range(7, inventory.size()):
+			var it: Dictionary = inventory[i]
+			var iid: int = int(it.get("id", 0))
+			var cnt: int = int(it.get("count", 0))
+			if iid <= 0 or cnt <= 0 or not chest_ids.has(iid):
+				continue
+			var stacked: bool = false
+			for ci_raw2 in c_arr:
+				if ci_raw2 is Dictionary:
+					var ci2: Dictionary = ci_raw2
+					if int(ci2.get("id", 0)) == iid:
+						ci2["count"] = int(ci2.get("count", 0)) + cnt
+						stacked = true
+						break
+			if not stacked and c_arr.size() < 20:
+				c_arr.append({ "id": iid, "count": cnt })
+				stacked = true
+			if stacked:
+				moved_total += cnt
+				inventory[i] = { "id": 0, "count": 0 }
+	if moved_total > 0:
+		GameState.play_sfx("craft")
+		emit_signal("inventory_changed")
+		emit_signal("notify_corner", "Guardado rápido: %d ítems en cofres cercanos" % moved_total)
+	else:
+		emit_signal("notify_corner", "Sin coincidencias en cofres cercanos")
+	return moved_total
+
 func save_progress(silent: bool = false) -> void:
 	if world == null:
 		return
@@ -921,6 +1104,7 @@ func save_progress(silent: bool = false) -> void:
 		"time": GameState.time_of_day,
 		"creative": GameState.creative_mode,
 		"inv": inventory,
+		"accessories": accessories,
 		"edits": world.world_edits,
 		"chests": world.chest_storage
 	}
@@ -952,6 +1136,11 @@ func load_progress() -> bool:
 		GameState.time_of_day = float(d["time"])
 	if d.has("creative"):
 		GameState.creative_mode = bool(d["creative"])
+	if d.has("accessories") and d["accessories"] is Array:
+		var a_raw: Array = d["accessories"]
+		accessories = [0, 0, 0]
+		for ai in range(mini(3, a_raw.size())):
+			accessories[ai] = int(a_raw[ai])
 	if d.has("inv") and d["inv"] is Array:
 		inventory.clear()
 		for item_raw in d["inv"]:

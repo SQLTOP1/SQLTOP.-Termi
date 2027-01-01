@@ -57,27 +57,31 @@ func _process(delta: float) -> void:
 			if hpos != Vector3.ZERO:
 				_spawn(htype, hpos, hpos, false)
 
-	# Jefe Sylvarok una vez que exista terreno cargado a media distancia
+	# Jefe Tvelkron: PROHIBIDO cerca del origen (0, 0). Solo aparece a > 120 bloques del origen.
 	if not _boss_spawned and not GameState.creative_mode:
-		var bpos: Vector3 = _find_solid_surface_near(ppos, 22.0, 32.0)
-		if bpos != Vector3.ZERO:
-			_boss_spawned = true
-			_spawn("sylvarok_boss", bpos, bpos, false)
+		var origin_dist: float = Vector2(ppos.x, ppos.z).length()
+		if origin_dist > 120.0:
+			var bpos: Vector3 = _find_solid_surface_near(ppos, 22.0, 32.0)
+			if bpos != Vector3.ZERO and Vector2(bpos.x, bpos.z).length() > 120.0:
+				_boss_spawned = true
+				_spawn("tvelkron_boss", bpos, bpos, false)
 
 func _cleanup_distant_mobs(ppos: Vector3) -> void:
 	for grp in ["passive_mob", "hostile_mob"]:
 		for n in get_tree().get_nodes_in_group(grp):
 			if n is VoxelMob:
 				var m := n as VoxelMob
-				if m.mob_type == "sylvarok_boss" or m.mob_type == "prism_guardian" or m.is_ally:
+				if m.mob_type == "tvelkron_boss" or m.mob_type == "sylvarok_boss" or m.mob_type == "prism_guardian" or m.is_ally:
 					continue
 				if m.global_position.distance_to(ppos) > 48.0:
 					m.queue_free()
 
 func _find_solid_surface_near(center: Vector3, min_r: float, max_r: float) -> Vector3:
-	for _attempt in range(10):
+	var safe_min: float = maxf(min_r, 10.0)
+	var safe_max: float = maxf(max_r, safe_min + 4.0)
+	for _attempt in range(14):
 		var ang: float = randf_range(0.0, TAU)
-		var dist: float = randf_range(min_r, max_r)
+		var dist: float = randf_range(safe_min, safe_max)
 		var tx: float = center.x + cos(ang) * dist
 		var tz: float = center.z + sin(ang) * dist
 		var probe := Vector3(tx, center.y, tz)
@@ -87,6 +91,17 @@ func _find_solid_surface_near(center: Vector3, min_r: float, max_r: float) -> Ve
 		if gy <= float(VoxelWorld.WATER_LEVEL) + 0.5:
 			continue
 		if world.is_water_at(Vector3(tx, gy - 0.3, tz)):
+			continue
+		# Verificar 2 bloques de aire libre sobre suelo sólido (nunca sobre camas ni dentro de muros)
+		var gx: int = floori(tx)
+		var giy: int = floori(gy)
+		var gz: int = floori(tz)
+		var floor_b: int = VoxelWorld.un_a(world.get_voxel(Vector3i(gx, giy - 1, gz)))
+		var air1: int = VoxelWorld.un_a(world.get_voxel(Vector3i(gx, giy, gz)))
+		var air2: int = VoxelWorld.un_a(world.get_voxel(Vector3i(gx, giy + 1, gz)))
+		if floor_b == VoxelWorld.B.BED or floor_b == VoxelWorld.B.WATER or floor_b == VoxelWorld.B.AIR:
+			continue
+		if air1 != VoxelWorld.B.AIR or air2 != VoxelWorld.B.AIR:
 			continue
 		return Vector3(tx, gy, tz)
 	return Vector3.ZERO

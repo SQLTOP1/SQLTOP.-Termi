@@ -306,6 +306,12 @@ func _get_or_build_sfx(kind: String) -> AudioStreamWAV:
 			wav = _synth_perc(0.24, 620.0, 880.0, 0.18, 0.0)
 		"sleep":
 			wav = _synth_metallic(0.36, 392.0, 523.25, 0.18)
+		"roar":
+			wav = _synth_filtered_noise(0.55, 0.36, 0.82, 145.0, 52.0)
+		"magic":
+			wav = _synth_metallic(0.22, 740.0, 1180.0, 0.24)
+		"bow":
+			wav = _synth_perc(0.11, 340.0, 150.0, 0.22, 0.22)
 		_:
 			wav = _synth_perc(0.08, 320.0, 420.0, 0.16, 0.0)
 	_sfx_cache[kind] = wav
